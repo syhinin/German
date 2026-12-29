@@ -2,16 +2,19 @@ import { useCallback, useEffect, useState } from "react";
 import {
   CalendarCheck,
   KeyRound,
+  Moon,
   Radar,
   Repeat,
   Sparkles,
+  Sun,
 } from "lucide-react";
+import { apiFetch, onUnauthorized, setStoredPin } from "./lib/api";
 import {
-  apiFetch,
-  onUnauthorized,
-  setStoredPin,
-} from "./lib/api";
-import { isInsideTelegram } from "./lib/telegram";
+  getInitialTheme,
+  isInsideTelegram,
+  toggleTheme,
+  type AppTheme,
+} from "./lib/telegram";
 import { TodayView } from "./views/TodayView";
 import { SessionView } from "./views/SessionView";
 import { FsrsView } from "./views/FsrsView";
@@ -29,6 +32,7 @@ type NavRoute = "today" | "fsrs" | "radar" | "studio" | "session";
 
 export function App() {
   const [route, setRoute] = useState<NavRoute>("today");
+  const [theme, setTheme] = useState<AppTheme>(() => getInitialTheme());
   const [todayData, setTodayData] = useState<TodayPayload | null>(null);
   const [activeSession, setActiveSession] = useState<StudySession | null>(null);
   const [activeScenario, setActiveScenario] = useState<Scenario | null>(null);
@@ -102,11 +106,21 @@ export function App() {
     return (
       <div className="flex min-h-screen items-center justify-center p-4">
         <form onSubmit={handleUnlock} className="card w-full max-w-sm space-y-4 p-6">
-          <div className="flex items-center gap-2 text-sky-400">
-            <KeyRound className="h-5 w-5" />
-            <h1 className="text-lg font-bold text-white">DeutschSprint</h1>
+          <div className="flex items-center gap-2.5">
+            <div
+              className="flex h-9 w-9 items-center justify-center rounded-xl"
+              style={{
+                backgroundColor: "var(--accent-soft)",
+                color: "var(--accent-text)",
+              }}
+            >
+              <KeyRound className="h-5 w-5" />
+            </div>
+            <h1 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>
+              DeutschSprint
+            </h1>
           </div>
-          <p className="text-muted text-sm">
+          <p className="text-secondary text-sm leading-relaxed">
             {isInsideTelegram()
               ? "Перевір налаштування ALLOWED_TELEGRAM_USER_ID або введи особистий PIN."
               : "Введи особистий PIN-код (APP_ACCESS_KEY) для доступу."}
@@ -116,7 +130,7 @@ export function App() {
             value={pinInput}
             onChange={(e) => setPinInput(e.target.value)}
             placeholder="PIN-код або токен"
-            className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm outline-none focus:border-sky-400"
+            className="input-field w-full px-3.5 py-2.5 text-sm"
           />
           <button type="submit" className="btn-primary w-full py-2.5 text-sm">
             Увійти
@@ -128,42 +142,68 @@ export function App() {
 
   return (
     <div className="mx-auto min-h-screen max-w-3xl px-3.5 pb-24 pt-4 sm:px-5">
-      {/* Compact Brand Header */}
-      <header className="mb-4 flex items-center justify-between">
+      {/* Clean Brand Header */}
+      <header className="mb-5 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => {
             setRoute("today");
             void loadToday();
           }}
-          className="flex items-center gap-2 text-left"
+          className="flex items-center gap-2.5 text-left"
         >
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-500/20 text-sm font-bold text-sky-300">
+          <div
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-xs font-extrabold tracking-tight"
+            style={{
+              backgroundColor: "var(--accent)",
+              color: "#ffffff",
+            }}
+          >
             DE
           </div>
           <div>
-            <div className="text-sm font-bold leading-tight">DeutschSprint</div>
+            <div
+              className="text-sm font-bold leading-tight"
+              style={{ color: "var(--text-primary)" }}
+            >
+              DeutschSprint
+            </div>
             <div className="text-muted text-[11px] leading-tight">
               A2 → C1 · 30 хв/день
             </div>
           </div>
         </button>
 
-        {isInsideTelegram() && (
-          <span className="rounded-full bg-sky-500/15 px-2.5 py-0.5 text-[11px] font-medium text-sky-300">
-            Telegram
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {isInsideTelegram() && (
+            <span className="badge-accent rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
+              Telegram
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setTheme((prev) => toggleTheme(prev))}
+            className="btn-secondary flex h-9 w-9 items-center justify-center rounded-xl"
+            aria-label={theme === "dark" ? "Світла тема" : "Темна тема"}
+            title={theme === "dark" ? "Увімкнути світлу тему" : "Увімкнути темну тему"}
+          >
+            {theme === "dark" ? (
+              <Sun className="h-4 w-4" style={{ color: "var(--warning-solid)" }} />
+            ) : (
+              <Moon className="h-4 w-4" style={{ color: "var(--text-secondary)" }} />
+            )}
+          </button>
+        </div>
       </header>
 
       {error && (
-        <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+        <div className="badge-danger mb-4 rounded-xl px-3.5 py-2.5 text-xs font-medium">
           {error}
         </div>
       )}
 
       {loading || !todayData ? (
-        <div className="card p-10 text-center text-sm text-slate-400">
+        <div className="card text-secondary p-10 text-center text-sm">
           Завантажую DeutschSprint...
         </div>
       ) : route === "session" && activeSession ? (
@@ -201,7 +241,13 @@ export function App() {
       )}
 
       {/* Bottom Navigation */}
-      <nav className="fixed bottom-0 left-0 right-0 z-20 border-t border-slate-800/80 bg-[#0b1120]/95 backdrop-blur-md">
+      <nav
+        className="fixed bottom-0 left-0 right-0 z-20 backdrop-blur-md"
+        style={{
+          backgroundColor: "var(--bg-nav)",
+          borderTop: "1px solid var(--border-subtle)",
+        }}
+      >
         <div className="mx-auto grid max-w-3xl grid-cols-4 px-2 py-1.5">
           <NavButton
             active={route === "today" || route === "session"}
@@ -254,14 +300,20 @@ function NavButton({
     <button
       type="button"
       onClick={onClick}
-      className={`relative flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition ${
-        active ? "text-sky-400" : "text-slate-400 hover:text-slate-200"
-      }`}
+      className="relative flex flex-col items-center gap-0.5 rounded-xl py-1.5 text-[11px] transition-colors"
+      style={{
+        color: active ? "var(--accent-text)" : "var(--text-muted)",
+        backgroundColor: active ? "var(--accent-soft)" : "transparent",
+        fontWeight: active ? 600 : 500,
+      }}
     >
       <div className="relative">
         {icon}
         {badge !== undefined && badge > 0 && (
-          <span className="absolute -right-2.5 -top-1 rounded-full bg-sky-500 px-1.5 text-[9px] font-bold text-white">
+          <span
+            className="absolute -right-2.5 -top-1 rounded-full px-1.5 text-[9px] font-bold text-white"
+            style={{ backgroundColor: "var(--accent)" }}
+          >
             {badge > 99 ? "99+" : badge}
           </span>
         )}

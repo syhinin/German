@@ -3,12 +3,15 @@ import {
   Check,
   Copy,
   Download,
+  FileText,
   Settings,
   Sparkles,
   Upload,
 } from "lucide-react";
 import { apiFetch } from "../lib/api";
 import { hapticNotify } from "../lib/telegram";
+import { CustomSelect } from "../components/CustomSelect";
+import { SegmentedTabs } from "../components/SegmentedTabs";
 import {
   PHASE_META,
   TTS_VOICES,
@@ -39,7 +42,6 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
   const [health, setHealth] = useState<HealthPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Settings local draft
   const [phase, setPhase] = useState<Phase>(profile.phase);
   const [sessionMode, setSessionMode] = useState<SessionMode>(profile.session_mode);
   const [targetExam, setTargetExam] = useState<TargetExam>(profile.target_exam);
@@ -170,85 +172,106 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
     }
   };
 
+  const phaseOptions = ([0, 1, 2] as const).map((p) => ({
+    value: String(p),
+    label: PHASE_META[p].badge,
+    sublabel: PHASE_META[p].title,
+  }));
+
+  const modeOptions: { value: SessionMode; label: string; sublabel: string }[] = [
+    { value: "20+10", label: "20 + 10 хв", sublabel: "«Сендвіч сну» (рекомендовано)" },
+    { value: "15+15", label: "15 + 15 хв", sublabel: "Збалансований спліт" },
+    { value: "30", label: "30 хв", sublabel: "Суцільна сесія" },
+  ];
+
+  const examOptions: { value: TargetExam; label: string }[] = [
+    { value: "universal", label: "Універсально (Goethe або telc)" },
+    { value: "goethe", label: "Goethe-Zertifikat C1" },
+    { value: "telc", label: "telc Deutsch C1" },
+  ];
+
+  const voiceOptions = TTS_VOICES.map((v) => ({
+    value: v.id,
+    label: v.label,
+    sublabel: v.region,
+  }));
+
   return (
     <div className="space-y-4">
       {error && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+        <div className="badge-danger rounded-xl px-3.5 py-2.5 text-xs font-medium">
           {error}
         </div>
       )}
 
       {/* Gemini Pro Content Bridge */}
-      <section className="card space-y-3 p-4 sm:p-5">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h2 className="flex items-center gap-1.5 text-base font-bold">
-              <Sparkles className="h-4 w-4 text-sky-400" />
-              Gemini Pro Content Bridge
-            </h2>
-            <p className="text-muted mt-0.5 text-xs">
-              Скопіюй промпт → встав у свою підписку Gemini Pro → поверни JSON
-              сюди (0 API-токенів).
-            </p>
+      <section className="card space-y-3.5 p-4 sm:p-5">
+        <div>
+          <h2 className="flex items-center gap-1.5 text-base font-bold">
+            <Sparkles className="h-4 w-4" style={{ color: "var(--accent)" }} />
+            Gemini Pro Content Bridge
+          </h2>
+          <p className="text-secondary mt-0.5 text-xs">
+            Скопіюй промпт → встав у свою підписку Gemini Pro → поверни JSON сюди
+            (0 API-токенів).
+          </p>
+        </div>
+
+        <SegmentedTabs
+          value={promptKind}
+          onChange={setPromptKind}
+          options={[
+            {
+              value: "weekly_pack",
+              label: "Тижневий пакет (JSON)",
+              icon: <Download className="h-3.5 w-3.5" />,
+            },
+            {
+              value: "weekly_review",
+              label: "Глибокий розбір тижня",
+              icon: <FileText className="h-3.5 w-3.5" />,
+            },
+          ]}
+        />
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-secondary text-xs font-semibold">
+              Готовий промпт для Gemini Pro
+            </span>
+            <button
+              type="button"
+              onClick={() => void copyPrompt()}
+              className="btn-primary flex items-center gap-1.5 px-3 py-1.5 text-xs"
+            >
+              {copied ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  Скопійовано
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  Копіювати
+                </>
+              )}
+            </button>
           </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-900/70 p-1">
-          <button
-            type="button"
-            onClick={() => setPromptKind("weekly_pack")}
-            className={`rounded-lg py-2 text-xs font-semibold ${
-              promptKind === "weekly_pack"
-                ? "bg-sky-500/20 text-sky-300"
-                : "text-slate-400"
-            }`}
-          >
-            <Download className="mr-1 inline h-3 w-3" />
-            Тижневий пакет (JSON)
-          </button>
-          <button
-            type="button"
-            onClick={() => setPromptKind("weekly_review")}
-            className={`rounded-lg py-2 text-xs font-semibold ${
-              promptKind === "weekly_review"
-                ? "bg-sky-500/20 text-sky-300"
-                : "text-slate-400"
-            }`}
-          >
-            Глибокий розбір тижня
-          </button>
-        </div>
-
-        <div className="relative">
           <textarea
             readOnly
             rows={7}
             value={promptText}
-            className="w-full rounded-xl border border-slate-700/70 bg-slate-950/70 p-3 font-mono text-[11px] leading-relaxed text-slate-300 outline-none"
+            className="code-box w-full p-3 font-mono text-[11px] leading-relaxed"
           />
-          <button
-            type="button"
-            onClick={() => void copyPrompt()}
-            className="btn-primary absolute right-2.5 top-2.5 flex items-center gap-1 px-2.5 py-1.5 text-[11px]"
-          >
-            {copied ? (
-              <>
-                <Check className="h-3.5 w-3.5" />
-                Скопійовано
-              </>
-            ) : (
-              <>
-                <Copy className="h-3.5 w-3.5" />
-                Копіювати
-              </>
-            )}
-          </button>
         </div>
 
         {promptKind === "weekly_pack" && (
-          <div className="space-y-2 border-t border-slate-700/40 pt-3">
-            <label className="flex items-center gap-1.5 text-xs font-semibold">
-              <Upload className="h-3.5 w-3.5 text-emerald-400" />
+          <div
+            className="space-y-2.5 pt-3.5"
+            style={{ borderTop: "1px solid var(--border-subtle)" }}
+          >
+            <label className="flex items-center gap-1.5 text-xs font-bold">
+              <Upload className="h-3.5 w-3.5" style={{ color: "var(--success-solid)" }} />
               Встав JSON-відповідь від Gemini Pro:
             </label>
             <textarea
@@ -256,7 +279,7 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
               value={importJson}
               onChange={(e) => setImportJson(e.target.value)}
               placeholder='{ "title": "...", "phase": 0, "scenarios": [...], "cards": [...] }'
-              className="w-full rounded-xl border border-slate-700/70 bg-slate-900/70 p-3 font-mono text-[11px] outline-none focus:border-sky-400"
+              className="input-field w-full p-3 font-mono text-[11px]"
             />
             <button
               type="button"
@@ -267,7 +290,7 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
               {importing ? "Імпортую..." : "Перевірити та імпортувати в D1"}
             </button>
             {importMsg && (
-              <div className="rounded-xl bg-emerald-500/15 px-3 py-2 text-xs text-emerald-300">
+              <div className="badge-success rounded-xl px-3 py-2 text-xs font-medium">
                 {importMsg}
               </div>
             )}
@@ -275,17 +298,20 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
         )}
 
         {packs.length > 0 && (
-          <div className="space-y-1.5 border-t border-slate-700/40 pt-3">
+          <div
+            className="space-y-1.5 pt-3.5"
+            style={{ borderTop: "1px solid var(--border-subtle)" }}
+          >
             <div className="text-muted text-[11px] font-semibold uppercase">
               Імпортовані пакети
             </div>
             {packs.map((pack) => (
               <div
                 key={pack.id}
-                className="flex items-center justify-between rounded-lg bg-slate-900/50 px-3 py-2 text-xs"
+                className="card-subtle flex items-center justify-between px-3 py-2 text-xs"
               >
-                <span className="font-medium">{pack.title}</span>
-                <span className="text-muted">
+                <span className="font-semibold">{pack.title}</span>
+                <span className="text-secondary">
                   {pack.scenarios_count} сцен. · {pack.cards_count} карт.
                 </span>
               </div>
@@ -297,73 +323,65 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
       {/* Profile Settings */}
       <form onSubmit={saveSettings} className="card space-y-4 p-4 sm:p-5">
         <h2 className="flex items-center gap-1.5 text-base font-bold">
-          <Settings className="h-4 w-4 text-sky-400" />
+          <Settings className="h-4 w-4" style={{ color: "var(--accent)" }} />
           Налаштування маршруту
         </h2>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3.5 sm:grid-cols-2">
           <div>
-            <label className="text-muted mb-1 block text-xs">Поточна фаза</label>
-            <select
-              value={phase}
-              onChange={(e) => setPhase(Number(e.target.value) as Phase)}
-              className="w-full rounded-xl border border-slate-700/70 bg-slate-900/70 px-3 py-2 text-sm outline-none"
-            >
-              <option value={0}>{PHASE_META[0].badge} — {PHASE_META[0].title}</option>
-              <option value={1}>{PHASE_META[1].badge} — {PHASE_META[1].title}</option>
-              <option value={2}>{PHASE_META[2].badge} — {PHASE_META[2].title}</option>
-            </select>
+            <label className="text-secondary mb-1.5 block text-xs font-semibold">
+              Поточна фаза
+            </label>
+            <CustomSelect
+              value={String(phase)}
+              options={phaseOptions}
+              onChange={(val) => setPhase(Number(val) as Phase)}
+              ariaLabel="Поточна фаза"
+            />
           </div>
 
           <div>
-            <label className="text-muted mb-1 block text-xs">Режим 30 хв</label>
-            <select
+            <label className="text-secondary mb-1.5 block text-xs font-semibold">
+              Режим 30 хв
+            </label>
+            <CustomSelect
               value={sessionMode}
-              onChange={(e) => setSessionMode(e.target.value as SessionMode)}
-              className="w-full rounded-xl border border-slate-700/70 bg-slate-900/70 px-3 py-2 text-sm outline-none"
-            >
-              <option value="20+10">20 + 10 хв («Сендвіч сну»)</option>
-              <option value="15+15">15 + 15 хв (збалансований)</option>
-              <option value="30">30 хв (суцільна сесія)</option>
-            </select>
+              options={modeOptions}
+              onChange={(val) => setSessionMode(val)}
+              ariaLabel="Режим 30 хв"
+            />
           </div>
 
           <div>
-            <label className="text-muted mb-1 block text-xs">Цільовий іспит</label>
-            <select
+            <label className="text-secondary mb-1.5 block text-xs font-semibold">
+              Цільовий іспит
+            </label>
+            <CustomSelect
               value={targetExam}
-              onChange={(e) => setTargetExam(e.target.value as TargetExam)}
-              className="w-full rounded-xl border border-slate-700/70 bg-slate-900/70 px-3 py-2 text-sm outline-none"
-            >
-              <option value="universal">Універсально (Goethe або telc)</option>
-              <option value="goethe">Goethe-Zertifikat C1</option>
-              <option value="telc">telc Deutsch C1</option>
-            </select>
+              options={examOptions}
+              onChange={(val) => setTargetExam(val)}
+              ariaLabel="Цільовий іспит"
+            />
           </div>
 
           <div>
-            <label className="text-muted mb-1 block text-xs">
+            <label className="text-secondary mb-1.5 block text-xs font-semibold">
               Голос D-A-CH (TTS)
             </label>
-            <select
+            <CustomSelect
               value={ttsVoice}
-              onChange={(e) => setTtsVoice(e.target.value as TtsVoice)}
-              className="w-full rounded-xl border border-slate-700/70 bg-slate-900/70 px-3 py-2 text-sm outline-none"
-            >
-              {TTS_VOICES.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.label} ({v.region})
-                </option>
-              ))}
-            </select>
+              options={voiceOptions}
+              onChange={(val) => setTtsVoice(val)}
+              ariaLabel="Голос TTS"
+            />
           </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="text-muted mb-1 flex justify-between text-xs">
+            <label className="text-secondary mb-1.5 flex justify-between text-xs font-semibold">
               <span>Швидкість мовлення TTS</span>
-              <span className="font-semibold text-sky-300">
+              <span style={{ color: "var(--accent-text)" }}>
                 {speechRate.toFixed(2)}x
               </span>
             </label>
@@ -374,14 +392,14 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
               step={0.05}
               value={speechRate}
               onChange={(e) => setSpeechRate(Number(e.target.value))}
-              className="w-full accent-sky-400"
+              className="w-full accent-blue-600"
             />
           </div>
 
           <div>
-            <label className="text-muted mb-1 flex justify-between text-xs">
+            <label className="text-secondary mb-1.5 flex justify-between text-xs font-semibold">
               <span>Тижнева ціль (сесій)</span>
-              <span className="font-semibold text-emerald-300">
+              <span style={{ color: "var(--success-text)" }}>
                 {weeklyGoal} / 7
               </span>
             </label>
@@ -392,33 +410,35 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
               step={1}
               value={weeklyGoal}
               onChange={(e) => setWeeklyGoal(Number(e.target.value))}
-              className="w-full accent-emerald-400"
+              className="w-full accent-emerald-600"
             />
           </div>
         </div>
 
         <div>
-          <label className="text-muted mb-1 block text-xs">
+          <label className="text-secondary mb-1.5 block text-xs font-semibold">
             Твої домени інтересів (через кому)
           </label>
           <input
             value={interestsRaw}
             onChange={(e) => setInterestsRaw(e.target.value)}
-            className="w-full rounded-xl border border-slate-700/70 bg-slate-900/70 px-3 py-2 text-sm outline-none focus:border-sky-400"
+            className="input-field w-full px-3.5 py-2.5 text-sm"
           />
         </div>
 
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex cursor-pointer items-center gap-2.5 text-sm">
           <input
             type="checkbox"
             checked={showHints}
             onChange={(e) => setShowHints(e.target.checked)}
-            className="h-4 w-4 accent-sky-400"
+            className="h-4 w-4 rounded accent-blue-600"
           />
-          <span>Показувати підказки Redemittel у діалозі (рекомендовано для A2/B1)</span>
+          <span className="text-secondary font-medium">
+            Показувати підказки Redemittel у діалозі (рекомендовано для A2/B1)
+          </span>
         </label>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 pt-1">
           <button
             type="submit"
             disabled={savingSettings}
@@ -427,7 +447,10 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
             {savingSettings ? "Зберігаю..." : "Зберегти налаштування"}
           </button>
           {savedOk && (
-            <span className="text-xs font-medium text-emerald-400">
+            <span
+              className="text-xs font-semibold"
+              style={{ color: "var(--success-text)" }}
+            >
               Збережено ✓
             </span>
           )}
@@ -436,11 +459,11 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
 
       {/* Infrastructure Status */}
       {health && (
-        <section className="card p-4">
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+        <section className="card p-4 sm:p-5">
+          <h3 className="text-muted mb-3 text-xs font-semibold uppercase tracking-wider">
             Статус бекенду (Cloudflare Free Tier)
           </h3>
-          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-4">
             <StatusBadge label="D1 SQLite" ok={health.dbOk} />
             <StatusBadge label="Workers AI" ok={health.aiBound} />
             <StatusBadge
@@ -463,19 +486,37 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
 function StatusBadge({
   label,
   ok,
-  fallback = "Немає",
+  fallback = "Не підключено",
 }: {
   label: string;
   ok: boolean;
   fallback?: string;
 }) {
   return (
-    <div className="rounded-xl border border-slate-700/40 bg-slate-900/50 px-3 py-2">
-      <div className="text-muted text-[11px]">{label}</div>
+    <div
+      className="rounded-xl p-3"
+      style={{
+        backgroundColor: ok ? "var(--success-bg)" : "var(--warning-bg)",
+        border: `1px solid ${ok ? "var(--success-border)" : "var(--warning-border)"}`,
+      }}
+    >
+      <div className="flex items-center gap-1.5">
+        <span
+          className="h-2 w-2 rounded-full"
+          style={{
+            backgroundColor: ok ? "var(--success-solid)" : "var(--warning-solid)",
+          }}
+        />
+        <span
+          className="text-[11px] font-semibold"
+          style={{ color: "var(--text-primary)" }}
+        >
+          {label}
+        </span>
+      </div>
       <div
-        className={`mt-0.5 font-semibold ${
-          ok ? "text-emerald-400" : "text-amber-300"
-        }`}
+        className="mt-1 text-xs font-bold"
+        style={{ color: ok ? "var(--success-text)" : "var(--warning-text)" }}
       >
         {ok ? "Активно" : fallback}
       </div>

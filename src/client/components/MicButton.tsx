@@ -42,7 +42,6 @@ export function MicButton({
       return;
     }
 
-    // Stop & transcribe
     const rec = recorderRef.current;
     if (!rec) {
       setState("idle");
@@ -89,17 +88,20 @@ export function MicButton({
             : label
         }
         className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition ${
-          state === "recording"
-            ? "recording-pulse bg-rose-500 text-white"
-            : "btn-secondary"
+          state === "recording" ? "recording-pulse text-white" : "btn-secondary"
         }`}
+        style={
+          state === "recording"
+            ? { backgroundColor: "var(--danger-solid)" }
+            : undefined
+        }
       >
         {state === "transcribing" ? (
-          <Loader2 className="h-5 w-5 animate-spin" />
+          <Loader2 className="h-5 w-5 animate-spin" style={{ color: "var(--accent)" }} />
         ) : state === "recording" ? (
           <Square className="h-4 w-4 fill-current" />
         ) : (
-          <Mic className="h-5 w-5 text-sky-400" />
+          <Mic className="h-5 w-5" style={{ color: "var(--accent)" }} />
         )}
       </button>
     );
@@ -111,10 +113,13 @@ export function MicButton({
       onClick={toggleRecording}
       disabled={disabled || state === "transcribing"}
       className={`flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
-        state === "recording"
-          ? "recording-pulse bg-rose-500 text-white"
-          : "btn-primary"
+        state === "recording" ? "recording-pulse text-white" : "btn-primary"
       }`}
+      style={
+        state === "recording"
+          ? { backgroundColor: "var(--danger-solid)" }
+          : undefined
+      }
     >
       {state === "transcribing" ? (
         <>

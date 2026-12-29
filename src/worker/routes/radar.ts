@@ -2,12 +2,27 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv, AppVariables } from "../types";
 import type { FossilizationPattern } from "../../shared/types";
-import { getIsoDateUtc } from "../lib/db-helpers";
+import { getIsoDateUtc, getIsoDayOfWeek } from "../lib/db-helpers";
 
 export const radarRoutes = new Hono<{
   Bindings: AppEnv;
   Variables: AppVariables;
 }>();
+
+const MONTH_SHORT_UK = [
+  "січ",
+  "лют",
+  "бер",
+  "кві",
+  "тра",
+  "чер",
+  "лип",
+  "сер",
+  "вер",
+  "жов",
+  "лис",
+  "гру",
+];
 
 radarRoutes.get("/radar", async (c) => {
   const db = c.env.DB;
@@ -30,12 +45,22 @@ radarRoutes.get("/radar", async (c) => {
   const selfRepairRate =
     totalOcc > 0 ? Math.min(100, Math.round((totalRepairs / totalOcc) * 100)) : null;
 
-  // Build 28-day activity grid
+  // Build exact 4-week calendar grid: Monday of 3 weeks ago -> Sunday of current week
   const today = new Date();
-  const start = new Date(today);
-  start.setUTCDate(today.getUTCDate() - 27);
-  const startDate = getIsoDateUtc(start);
-  const endDate = getIsoDateUtc(today);
+  const todayKey = getIsoDateUtc(today);
+  const todayDow = getIsoDayOfWeek(today); // 1=Mon..7=Sun
+
+  const currentMonday = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
+  currentMonday.setUTCDate(currentMonday.getUTCDate() - (todayDow - 1));
+
+  const gridStart = new Date(currentMonday);
+  gridStart.setUTCDate(gridStart.getUTCDate() - 21); // 3 full weeks before current week
+
+  const gridEnd = new Date(currentMonday);
+  gridEnd.setUTCDate(gridEnd.getUTCDate() + 6); // Sunday of current week
+
+  const startDate = getIsoDateUtc(gridStart);
+  const endDate = getIsoDateUtc(gridEnd);
 
   const [{ results: sessionDays }, { results: reviewDays }] = await Promise.all([
     db
@@ -62,16 +87,33 @@ radarRoutes.get("/radar", async (c) => {
   const sMap = new Map(sessionDays.map((r) => [r.session_date, r.cnt]));
   const rMap = new Map(reviewDays.map((r) => [r.d, r.cnt]));
 
-  const calendar: { date: string; active: boolean; sessions: number; reviews: number }[] = [];
+  const calendar: {
+    date: string;
+    dayNum: number;
+    monthShort: string;
+    weekdayIndex: number;
+    isToday: boolean;
+    isFuture: boolean;
+    active: boolean;
+    sessions: number;
+    reviews: number;
+  }[] = [];
+
   for (let i = 0; i < 28; i++) {
-    const d = new Date(start);
-    d.setUTCDate(start.getUTCDate() + i);
+    const d = new Date(gridStart);
+    d.setUTCDate(gridStart.getUTCDate() + i);
     const key = getIsoDateUtc(d);
     const sessions = sMap.get(key) ?? 0;
     const reviews = rMap.get(key) ?? 0;
+    const isFuture = key > todayKey;
     calendar.push({
       date: key,
-      active: sessions > 0 || reviews > 0,
+      dayNum: d.getUTCDate(),
+      monthShort: MONTH_SHORT_UK[d.getUTCMonth()],
+      weekdayIndex: i % 7,
+      isToday: key === todayKey,
+      isFuture,
+      active: !isFuture && (sessions > 0 || reviews > 0),
       sessions,
       reviews,
     });
@@ -85,7 +127,8 @@ radarRoutes.get("/radar", async (c) => {
       totalOccurrences30d: totalOcc,
       totalSelfRepairs30d: totalRepairs,
       selfRepairRate,
-      activeDaysLast28: calendar.filter((d) => d.active).length,
+      activeDaysLast28: calendar.filter((d) => !d.isFuture && d.active).length,
+      elapsedDaysInGrid: calendar.filter((d) => !d.isFuture).length,
     },
     calendar,
   });

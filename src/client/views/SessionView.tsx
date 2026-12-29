@@ -6,6 +6,7 @@ import {
   EyeOff,
   Lightbulb,
   Loader2,
+  MessageSquare,
   Send,
   Sparkles,
   Volume2,
@@ -15,6 +16,7 @@ import { apiFetch } from "../lib/api";
 import { speakGerman } from "../lib/audio";
 import { hapticNotify } from "../lib/telegram";
 import { MicButton } from "../components/MicButton";
+import { SegmentedTabs } from "../components/SegmentedTabs";
 import {
   PHASE_META,
   type Scenario,
@@ -56,7 +58,6 @@ export function SessionView({
   const [showHints, setShowHints] = useState(profile.show_hints);
   const [blurAiText, setBlurAiText] = useState(false);
 
-  // Repair state
   const [repairAttempts, setRepairAttempts] = useState<Record<string, string>>({});
   const [checkingRepairId, setCheckingRepairId] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
@@ -93,7 +94,6 @@ export function SessionView({
         transcript: res.transcript,
       });
 
-      // Auto-speak AI response for natural audio-first flow
       void speakGerman(res.assistantTurn.text, {
         voice: profile.tts_voice,
         rate: profile.speech_rate,
@@ -120,9 +120,7 @@ export function SessionView({
       hapticNotify("success");
       setTab(res.session.review_items.length > 0 ? "repair" : "upgrade");
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Помилка аналізу діалогу."
-      );
+      setError(err instanceof Error ? err.message : "Помилка аналізу діалогу.");
     } finally {
       setAnalyzing(false);
     }
@@ -227,7 +225,7 @@ export function SessionView({
           Назад
         </button>
         <div className="text-right">
-          <div className="text-xs font-semibold">
+          <div className="text-xs font-bold" style={{ color: "var(--text-primary)" }}>
             {scenario?.title ?? "Сесія діалогу"}
           </div>
           <div className="text-muted text-[11px]">
@@ -237,46 +235,30 @@ export function SessionView({
       </div>
 
       {/* Step Tabs */}
-      <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-900/70 p-1">
-        <button
-          type="button"
-          onClick={() => setTab("dialogue")}
-          className={`rounded-lg py-2 text-xs font-semibold transition ${
-            tab === "dialogue"
-              ? "bg-sky-500/20 text-sky-300"
-              : "text-slate-400 hover:text-slate-200"
-          }`}
-        >
-          1. Діалог ({userTurnCount})
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("repair")}
-          className={`flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold transition ${
-            tab === "repair"
-              ? "bg-amber-500/20 text-amber-300"
-              : "text-slate-400 hover:text-slate-200"
-          }`}
-        >
-          <Wrench className="h-3 w-3" />
-          2. Ремонт ({session.review_items.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("upgrade")}
-          className={`flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold transition ${
-            tab === "upgrade"
-              ? "bg-emerald-500/20 text-emerald-300"
-              : "text-slate-400 hover:text-slate-200"
-          }`}
-        >
-          <Sparkles className="h-3 w-3" />
-          3. Upgrade ({session.upgrades.length})
-        </button>
-      </div>
+      <SegmentedTabs
+        value={tab}
+        onChange={setTab}
+        options={[
+          {
+            value: "dialogue",
+            label: `1. Діалог (${userTurnCount})`,
+            icon: <MessageSquare className="h-3.5 w-3.5" />,
+          },
+          {
+            value: "repair",
+            label: `2. Ремонт (${session.review_items.length})`,
+            icon: <Wrench className="h-3.5 w-3.5" />,
+          },
+          {
+            value: "upgrade",
+            label: `3. Upgrade (${session.upgrades.length})`,
+            icon: <Sparkles className="h-3.5 w-3.5" />,
+          },
+        ]}
+      />
 
       {error && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+        <div className="badge-danger rounded-xl px-3.5 py-2.5 text-xs font-medium">
           {error}
         </div>
       )}
@@ -287,22 +269,24 @@ export function SessionView({
           {scenario && (
             <div className="card p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap gap-1.5">
-                  <span className="text-muted text-[11px]">Цільові зв’язки:</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-muted text-[11px] font-medium">
+                    Цільові зв’язки:
+                  </span>
                   {scenario.target_connectors.map((c) => (
                     <span
                       key={c}
-                      className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium text-sky-300"
+                      className="badge-accent rounded-md px-2 py-0.5 text-[11px] font-semibold"
                     >
                       {c}
                     </span>
                   ))}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3">
                   <button
                     type="button"
                     onClick={() => setBlurAiText((v) => !v)}
-                    className="text-muted flex items-center gap-1 text-[11px] hover:text-sky-300"
+                    className="text-secondary flex items-center gap-1 text-[11px] font-medium transition hover:opacity-80"
                     title="Сховати текст AI для тренування слуху"
                   >
                     {blurAiText ? (
@@ -310,24 +294,31 @@ export function SessionView({
                     ) : (
                       <EyeOff className="h-3.5 w-3.5" />
                     )}
-                    {blurAiText ? "Показати текст" : "Слухати всліпу"}
+                    {blurAiText ? "Показати" : "Всліпу"}
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowHints((v) => !v)}
-                    className="text-muted flex items-center gap-1 text-[11px] hover:text-amber-300"
+                    className="flex items-center gap-1 text-[11px] font-semibold transition hover:opacity-80"
+                    style={{
+                      color: showHints
+                        ? "var(--warning-text)"
+                        : "var(--text-secondary)",
+                    }}
                   >
                     <Lightbulb className="h-3.5 w-3.5" />
                     Підказки
                   </button>
                 </div>
               </div>
-              <p className="text-muted mt-1.5 text-xs">{scenario.situation_uk}</p>
+              <p className="text-secondary mt-2 text-xs leading-relaxed">
+                {scenario.situation_uk}
+              </p>
             </div>
           )}
 
           {/* Transcript */}
-          <div className="card max-h-[50vh] space-y-3 overflow-y-auto p-3.5">
+          <div className="card max-h-[50vh] space-y-3 overflow-y-auto p-4">
             {session.transcript.map((turn) => {
               const isUser = turn.role === "user";
               return (
@@ -338,11 +329,19 @@ export function SessionView({
                   }`}
                 >
                   <div
-                    className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
+                    className="max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed"
+                    style={
                       isUser
-                        ? "bg-sky-600 text-white"
-                        : "bg-slate-800/90 text-slate-100"
-                    }`}
+                        ? {
+                            backgroundColor: "var(--accent)",
+                            color: "#ffffff",
+                          }
+                        : {
+                            backgroundColor: "var(--bg-subtle)",
+                            color: "var(--text-primary)",
+                            border: "1px solid var(--border-subtle)",
+                          }
+                    }
                   >
                     <div
                       className={
@@ -354,7 +353,10 @@ export function SessionView({
                       {turn.text}
                     </div>
                     {!isUser && (
-                      <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-700/60 pt-1.5">
+                      <div
+                        className="mt-2.5 flex items-center justify-between gap-3 pt-2"
+                        style={{ borderTop: "1px solid var(--border-subtle)" }}
+                      >
                         <button
                           type="button"
                           onClick={() =>
@@ -363,13 +365,14 @@ export function SessionView({
                               rate: profile.speech_rate,
                             })
                           }
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-300 hover:text-sky-200"
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold transition hover:opacity-80"
+                          style={{ color: "var(--accent-text)" }}
                         >
                           <Volume2 className="h-3.5 w-3.5" />
                           Озвучити
                         </button>
                         {turn.targetConnectorUsed && (
-                          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                          <span className="badge-success rounded-md px-1.5 py-0.5 text-[10px] font-semibold">
                             Цільова зв’язка ✓
                           </span>
                         )}
@@ -377,7 +380,7 @@ export function SessionView({
                     )}
                   </div>
                   {turn.recastNoteUk && (
-                    <div className="mt-1 max-w-[88%] rounded-lg bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-300">
+                    <div className="badge-warning mt-1.5 max-w-[88%] rounded-lg px-2.5 py-1 text-[11px] font-medium">
                       М’який рекаст: {turn.recastNoteUk}
                     </div>
                   )}
@@ -385,8 +388,8 @@ export function SessionView({
               );
             })}
             {sending && (
-              <div className="text-muted flex items-center gap-2 text-xs">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <div className="text-secondary flex items-center gap-2 text-xs">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" style={{ color: "var(--accent)" }} />
                 Співрозмовник думає...
               </div>
             )}
@@ -400,7 +403,7 @@ export function SessionView({
                   key={idx}
                   type="button"
                   onClick={() => setInputText(hint)}
-                  className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-left text-xs text-amber-200 transition hover:bg-amber-500/20"
+                  className="badge-warning rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition hover:opacity-90"
                 >
                   {hint}
                 </button>
@@ -431,7 +434,7 @@ export function SessionView({
                   }
                 }}
                 placeholder="Надиктуй або напиши відповідь німецькою..."
-                className="flex-1 resize-none rounded-xl border border-slate-700/70 bg-slate-900/70 px-3 py-2 text-sm outline-none focus:border-sky-400"
+                className="input-field flex-1 resize-none px-3.5 py-2.5 text-sm"
               />
               <button
                 type="button"
@@ -445,15 +448,19 @@ export function SessionView({
             </div>
 
             {userTurnCount >= 1 && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-700/40 pt-3">
-                <span className="text-muted text-xs">
+              <div
+                className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-3"
+                style={{ borderTop: "1px solid var(--border-subtle)" }}
+              >
+                <span className="text-secondary text-xs">
                   Реплік: {userTurnCount}. Рекомендовано 4–6 для якісного аналізу.
                 </span>
                 <button
                   type="button"
                   disabled={analyzing}
                   onClick={() => void runAnalysis()}
-                  className="btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-300"
+                  className="btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
+                  style={{ color: "var(--warning-text)" }}
                 >
                   {analyzing ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -462,7 +469,7 @@ export function SessionView({
                   )}
                   {analyzing
                     ? "Аналізую..."
-                    : "Завершити діалог → Розбір (3 помилки + Upgrade)"}
+                    : "Завершити діалог → Розбір"}
                 </button>
               </div>
             )}
@@ -475,7 +482,7 @@ export function SessionView({
         <div className="space-y-3">
           {session.review_items.length === 0 ? (
             <div className="card p-6 text-center">
-              <p className="text-muted text-sm">
+              <p className="text-secondary text-sm">
                 Після 2–6 реплік у діалозі натисни «Завершити діалог → Розбір», і
                 тут з’являться твої 3 пріоритетні помилки для самовиправлення
                 вголос.
@@ -483,39 +490,48 @@ export function SessionView({
               <button
                 type="button"
                 onClick={() => setTab("dialogue")}
-                className="btn-secondary mt-3 px-4 py-2 text-xs"
+                className="btn-secondary mt-3 px-4 py-2 text-xs font-semibold"
               >
                 До діалогу
               </button>
             </div>
           ) : (
             <>
-              <div className="text-muted text-xs">
-                Правило методу Prompt-First: спочатку виправ речення самостійно
-                (голосом або текстом) — еталон відкриється лише після перевірки.
+              <div className="text-secondary text-xs">
+                Правило Prompt-First: спочатку виправ речення самостійно (голосом
+                або текстом) — еталон відкриється після перевірки.
               </div>
               {session.review_items.map((item, idx) => (
                 <div key={item.id} className="card space-y-2.5 p-4">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-amber-300">
+                    <span
+                      className="text-xs font-bold"
+                      style={{ color: "var(--warning-text)" }}
+                    >
                       Помилка {idx + 1} · {item.patternCode}
                     </span>
                     {item.repaired && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                      <span className="badge-success inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
                         <CheckCircle2 className="h-3 w-3" />
                         Виправлено
                       </span>
                     )}
                   </div>
-                  <div className="rounded-lg bg-rose-500/10 px-3 py-2 text-sm text-rose-200 line-through decoration-rose-400/60">
+                  <div className="badge-danger rounded-xl px-3 py-2 text-sm font-medium line-through">
                     {item.wrongQuote}
                   </div>
-                  <div className="text-sm font-medium">{item.promptUk}</div>
-                  <div className="text-muted text-xs">
-                    Підказка: <span className="text-sky-300">{item.grammarHint}</span>
+                  <div className="text-sm font-semibold">{item.promptUk}</div>
+                  <div className="text-secondary text-xs">
+                    Підказка:{" "}
+                    <span
+                      className="font-semibold"
+                      style={{ color: "var(--accent-text)" }}
+                    >
+                      {item.grammarHint}
+                    </span>
                   </div>
 
-                  {!item.repaired ? (
+                  {!item.repaired && (
                     <div className="flex items-center gap-2 pt-1">
                       <MicButton
                         compact
@@ -538,7 +554,7 @@ export function SessionView({
                           }))
                         }
                         placeholder="Скажи або введи виправлене речення..."
-                        className="flex-1 rounded-xl border border-slate-700/70 bg-slate-900/70 px-3 py-2 text-sm outline-none focus:border-sky-400"
+                        className="input-field flex-1 px-3 py-2 text-sm"
                       />
                       <button
                         type="button"
@@ -547,7 +563,7 @@ export function SessionView({
                           !(repairAttempts[item.id] ?? "").trim()
                         }
                         onClick={() => void submitRepair(item)}
-                        className="btn-primary px-3 py-2 text-xs"
+                        className="btn-primary px-3.5 py-2 text-xs"
                       >
                         {checkingRepairId === item.id ? (
                           <Loader2 className="h-4 w-4 animate-spin" />
@@ -556,27 +572,25 @@ export function SessionView({
                         )}
                       </button>
                     </div>
-                  ) : null}
+                  )}
 
                   {item.feedbackUk && (
                     <div
-                      className={`rounded-xl px-3 py-2 text-xs ${
-                        item.repaired
-                          ? "bg-emerald-500/10 text-emerald-200"
-                          : "bg-amber-500/10 text-amber-200"
-                      }`}
+                      className={`${
+                        item.repaired ? "badge-success" : "badge-warning"
+                      } rounded-xl px-3 py-2 text-xs font-medium`}
                     >
                       {item.feedbackUk}
                     </div>
                   )}
 
                   {(item.repaired || item.userAttempt) && (
-                    <div className="flex items-center justify-between gap-2 rounded-xl bg-slate-800/80 px-3 py-2">
+                    <div className="badge-success flex items-center justify-between gap-2 rounded-xl px-3 py-2.5">
                       <div>
-                        <div className="text-muted text-[10px] uppercase">
+                        <div className="text-[10px] font-semibold uppercase opacity-75">
                           Еталон
                         </div>
-                        <div className="text-sm font-medium text-emerald-300">
+                        <div className="text-sm font-semibold">
                           {item.targetRight}
                         </div>
                       </div>
@@ -591,7 +605,7 @@ export function SessionView({
                         className="btn-secondary p-2"
                         aria-label="Озвучити еталон"
                       >
-                        <Volume2 className="h-4 w-4 text-sky-400" />
+                        <Volume2 className="h-4 w-4" style={{ color: "var(--accent)" }} />
                       </button>
                     </div>
                   )}
@@ -614,7 +628,7 @@ export function SessionView({
         <div className="space-y-3">
           {session.upgrades.length === 0 ? (
             <div className="card p-6 text-center">
-              <p className="text-muted text-sm">
+              <p className="text-secondary text-sm">
                 Після розбору діалогу тут з’являться твої власні фрази,
                 покращені до рівня {PHASE_META[session.phase].targetLabel} у двох
                 регістрах.
@@ -625,21 +639,23 @@ export function SessionView({
               {session.upgrades.map((up) => (
                 <div key={up.id} className="card space-y-3 p-4">
                   <div>
-                    <div className="text-muted text-[11px] uppercase">
+                    <div className="text-muted text-[11px] font-semibold uppercase">
                       Твоя фраза
                     </div>
-                    <div className="mt-0.5 text-sm font-medium text-slate-200">
+                    <div className="mt-0.5 text-sm font-semibold">
                       «{up.originalPhrase}»
                     </div>
                     {up.noteUk && (
-                      <div className="text-muted mt-1 text-xs">{up.noteUk}</div>
+                      <div className="text-secondary mt-1 text-xs">
+                        {up.noteUk}
+                      </div>
                     )}
                   </div>
 
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <div className="card-elevated p-3">
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <div className="badge-accent rounded-xl p-3">
                       <div className="mb-1 flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-sky-300">
+                        <span className="text-[11px] font-bold">
                           Живий варіант
                         </span>
                         <button
@@ -651,14 +667,19 @@ export function SessionView({
                             })
                           }
                         >
-                          <Volume2 className="h-3.5 w-3.5 text-sky-400" />
+                          <Volume2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
-                      <p className="text-sm">{up.naturalVersion}</p>
+                      <p
+                        className="text-sm font-medium"
+                        style={{ color: "var(--text-primary)" }}
+                      >
+                        {up.naturalVersion}
+                      </p>
                     </div>
-                    <div className="card-elevated p-3">
+                    <div className="badge-success rounded-xl p-3">
                       <div className="mb-1 flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-emerald-300">
+                        <span className="text-[11px] font-bold">
                           Формальний / іспитовий
                         </span>
                         <button
@@ -670,15 +691,23 @@ export function SessionView({
                             })
                           }
                         >
-                          <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+                          <Volume2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
-                      <p className="text-sm">{up.formalVersion}</p>
+                      <p
+                        className="text-sm font-medium"
+                        style={{ color: "var(--text-primary)" }}
+                      >
+                        {up.formalVersion}
+                      </p>
                     </div>
                   </div>
 
                   {up.chunks.length > 0 && (
-                    <div className="space-y-2 border-t border-slate-700/40 pt-2.5">
+                    <div
+                      className="space-y-2 pt-3"
+                      style={{ borderTop: "1px solid var(--border-subtle)" }}
+                    >
                       <div className="text-muted text-[11px] font-semibold uppercase">
                         Зберегти чанки у FSRS (перше повторення — після сну)
                       </div>
@@ -688,15 +717,17 @@ export function SessionView({
                         return (
                           <div
                             key={idx}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/40 bg-slate-900/50 px-3 py-2"
+                            className="card-subtle flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
                           >
                             <div className="min-w-0 flex-1">
                               <div className="text-sm font-semibold">
                                 {ch.phraseDe}
                               </div>
-                              <div className="text-muted text-xs">
+                              <div className="text-secondary text-xs">
                                 {ch.translationUk}
-                                {ch.articleOrPattern ? ` · ${ch.articleOrPattern}` : ""}
+                                {ch.articleOrPattern
+                                  ? ` · ${ch.articleOrPattern}`
+                                  : ""}
                               </div>
                             </div>
                             <button
@@ -704,9 +735,7 @@ export function SessionView({
                               disabled={isSaved || isSaving}
                               onClick={() => void saveUpgradeChunk(up.id, idx)}
                               className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                                isSaved
-                                  ? "bg-emerald-500/20 text-emerald-300"
-                                  : "btn-primary"
+                                isSaved ? "badge-success" : "btn-primary"
                               }`}
                             >
                               {isSaved
