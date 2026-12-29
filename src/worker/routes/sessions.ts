@@ -1,0 +1,601 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import type { AppEnv, AppVariables } from "../types";
+import type {
+  SelfRepairItem,
+  TranscriptTurn,
+  UpgradeItem,
+} from "../../shared/types";
+import {
+  getActivePatterns,
+  getAllScenariosForPhase,
+  getIsoDateUtc,
+  getIsoDayOfWeek,
+  getOwnerProfile,
+  getScenarioById,
+  getSessionById,
+} from "../lib/db-helpers";
+import { AiServiceError, runLlmJson, type ChatMessage } from "../lib/ai";
+import {
+  buildDialogueSystemPrompt,
+  buildPostSessionAnalysisPrompt,
+  buildSelfRepairCheckPrompt,
+} from "../lib/prompts";
+
+export const sessionRoutes = new Hono<{
+  Bindings: AppEnv;
+  Variables: AppVariables;
+}>();
+
+const StartSessionSchema = z.object({
+  scenarioId: z.string().min(1).optional(),
+  splitPart: z.enum(["full", "evening", "morning"]).optional().default("full"),
+  forceNew: z.boolean().optional().default(false),
+});
+
+const TurnReplySchema = z.object({
+  replyDe: z.string().min(1),
+  recastNoteUk: z.string().nullable().optional(),
+  hints: z.array(z.string()).optional().default([]),
+  targetConnectorUsed: z.boolean().optional().default(false),
+});
+
+const AnalysisResultSchema = z.object({
+  repairs: z
+    .array(
+      z.object({
+        wrongQuote: z.string().min(1),
+        promptUk: z.string().min(1),
+        grammarHint: z.string().min(1),
+        targetRight: z.string().min(1),
+        patternCode: z.string().optional().default("general"),
+      })
+    )
+    .max(5)
+    .optional()
+    .default([]),
+  upgrades: z
+    .array(
+      z.object({
+        originalPhrase: z.string().min(1),
+        noteUk: z.string().optional().default(""),
+        naturalVersion: z.string().min(1),
+        formalVersion: z.string().min(1),
+        chunks: z
+          .array(
+            z.object({
+              phraseDe: z.string().min(1),
+              articleOrPattern: z.string().optional().default(""),
+              translationUk: z.string().min(1),
+              contextSentence: z.string().min(1),
+              register: z
+                .enum(["standard", "umgangssprache", "bildungssprache"])
+                .optional()
+                .default("standard"),
+            })
+          )
+          .max(3)
+          .optional()
+          .default([]),
+      })
+    )
+    .max(4)
+    .optional()
+    .default([]),
+  patternStats: z
+    .array(
+      z.object({
+        patternCode: z.string().min(1),
+        occurrences: z.number().int().min(0).default(0),
+        correctUses: z.number().int().min(0).default(0),
+      })
+    )
+    .optional()
+    .default([]),
+});
+
+const RepairVerdictSchema = z.object({
+  passed: z.boolean(),
+  feedbackUk: z.string().min(1),
+  canonicalDe: z.string().min(1),
+});
+
+sessionRoutes.post("/sessions", async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = StartSessionSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: "Некоректні параметри сесії." }, 400);
+  }
+
+  const db = c.env.DB;
+  const now = new Date();
+  const todayDate = getIsoDateUtc(now);
+  const dow = getIsoDayOfWeek(now);
+  const profile = await getOwnerProfile(db);
+
+  // Resume existing session for today if matching scenario and not forcing new
+  if (!parsed.data.forceNew) {
+    const existing = await db
+      .prepare(
+        `SELECT id, scenario_id FROM sessions
+         WHERE session_date = ? AND status != 'completed'
+         ORDER BY started_at DESC LIMIT 1`
+      )
+      .bind(todayDate)
+      .first<{ id: string; scenario_id: string | null }>();
+
+    if (
+      existing &&
+      (!parsed.data.scenarioId || existing.scenario_id === parsed.data.scenarioId)
+    ) {
+      const session = await getSessionById(db, existing.id);
+      const scenario = session?.scenario_id
+        ? await getScenarioById(db, session.scenario_id)
+        : null;
+      return c.json({ session, scenario, resumed: true });
+    }
+  }
+
+  let scenario = parsed.data.scenarioId
+    ? await getScenarioById(db, parsed.data.scenarioId)
+    : null;
+
+  if (!scenario) {
+    const all = await getAllScenariosForPhase(db, profile.phase);
+    const targetDay = dow === 7 ? 6 : dow;
+    scenario = all.find((s) => s.day_of_week === targetDay) ?? all[0] ?? null;
+  }
+
+  const sessionId = crypto.randomUUID();
+  const nowIso = now.toISOString();
+
+  // Seed a friendly German opening turn so the user immediately hears/sees context
+  const starterTurns: TranscriptTurn[] = scenario
+    ? [
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          text:
+            profile.phase === 0
+              ? `Hallo! Schön, dass du da bist. ${scenario.situation_de.split(".")[0]}. Wie geht es dir damit — womit fangen wir an?`
+              : `Hallo! Lass uns direkt starten: ${scenario.situation_de} Was ist deine erste Einschätzung dazu?`,
+          timestamp: nowIso,
+          hints: scenario.hints.slice(0, 3),
+        },
+      ]
+    : [];
+
+  await db
+    .prepare(
+      `INSERT INTO sessions
+       (id, session_date, split_part, phase, day_of_week, scenario_id, status, transcript_json, started_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)`
+    )
+    .bind(
+      sessionId,
+      todayDate,
+      parsed.data.splitPart,
+      profile.phase,
+      dow,
+      scenario?.id ?? null,
+      JSON.stringify(starterTurns),
+      nowIso
+    )
+    .run();
+
+  if (scenario) {
+    await db
+      .prepare("UPDATE scenarios SET used_count = used_count + 1 WHERE id = ?")
+      .bind(scenario.id)
+      .run();
+  }
+
+  const session = await getSessionById(db, sessionId);
+  return c.json({ session, scenario, resumed: false }, 201);
+});
+
+sessionRoutes.get("/sessions/:id", async (c) => {
+  const session = await getSessionById(c.env.DB, c.req.param("id"));
+  if (!session) {
+    return c.json({ error: "Сесію не знайдено." }, 404);
+  }
+  const scenario = session.scenario_id
+    ? await getScenarioById(c.env.DB, session.scenario_id)
+    : null;
+  return c.json({ session, scenario });
+});
+
+const BlocksPatchSchema = z.object({
+  fsrs_done: z.boolean().optional(),
+  priming_done: z.boolean().optional(),
+  dialogue_done: z.boolean().optional(),
+  repair_done: z.boolean().optional(),
+  upgrade_done: z.boolean().optional(),
+  duration_sec: z.number().int().min(0).max(14400).optional(),
+  complete: z.boolean().optional(),
+});
+
+sessionRoutes.patch("/sessions/:id/blocks", async (c) => {
+  const id = c.req.param("id");
+  const session = await getSessionById(c.env.DB, id);
+  if (!session) {
+    return c.json({ error: "Сесію не знайдено." }, 404);
+  }
+  const parsed = BlocksPatchSchema.safeParse(await c.req.json());
+  if (!parsed.success) {
+    return c.json({ error: "Некоректні дані оновлення блоків." }, 400);
+  }
+
+  const b = parsed.data;
+  const fsrsDone = b.fsrs_done !== undefined ? Number(b.fsrs_done) : Number(session.fsrs_done);
+  const primingDone =
+    b.priming_done !== undefined ? Number(b.priming_done) : Number(session.priming_done);
+  const dialogueDone =
+    b.dialogue_done !== undefined ? Number(b.dialogue_done) : Number(session.dialogue_done);
+  const repairDone =
+    b.repair_done !== undefined ? Number(b.repair_done) : Number(session.repair_done);
+  const upgradeDone =
+    b.upgrade_done !== undefined ? Number(b.upgrade_done) : Number(session.upgrade_done);
+  const durationSec = b.duration_sec ?? session.duration_sec;
+  const status = b.complete ? "completed" : session.status;
+  const completedAt = b.complete ? new Date().toISOString() : session.completed_at;
+
+  await c.env.DB.prepare(
+    `UPDATE sessions
+     SET fsrs_done = ?, priming_done = ?, dialogue_done = ?, repair_done = ?, upgrade_done = ?,
+         duration_sec = ?, status = ?, completed_at = ?
+     WHERE id = ?`
+  )
+    .bind(
+      fsrsDone,
+      primingDone,
+      dialogueDone,
+      repairDone,
+      upgradeDone,
+      durationSec,
+      status,
+      completedAt,
+      id
+    )
+    .run();
+
+  const updated = await getSessionById(c.env.DB, id);
+  return c.json({ session: updated });
+});
+
+const TurnInputSchema = z.object({
+  userText: z.string().min(1).max(2000),
+});
+
+sessionRoutes.post("/sessions/:id/turn", async (c) => {
+  const id = c.req.param("id");
+  const session = await getSessionById(c.env.DB, id);
+  if (!session) {
+    return c.json({ error: "Сесію не знайдено." }, 404);
+  }
+
+  const parsed = TurnInputSchema.safeParse(await c.req.json());
+  if (!parsed.success) {
+    return c.json({ error: "Введи або надиктуй повідомлення німецькою." }, 400);
+  }
+
+  const userText = parsed.data.userText.trim();
+  const [profile, activePatterns, scenario] = await Promise.all([
+    getOwnerProfile(c.env.DB),
+    getActivePatterns(c.env.DB),
+    session.scenario_id ? getScenarioById(c.env.DB, session.scenario_id) : Promise.resolve(null),
+  ]);
+
+  if (!scenario) {
+    return c.json({ error: "Для цієї сесії не знайдено сценарій." }, 400);
+  }
+
+  const nowIso = new Date().toISOString();
+  const userTurn: TranscriptTurn = {
+    id: crypto.randomUUID(),
+    role: "user",
+    text: userText,
+    timestamp: nowIso,
+  };
+
+  const nextTranscript = [...session.transcript, userTurn];
+
+  const messages: ChatMessage[] = [
+    {
+      role: "system",
+      content: buildDialogueSystemPrompt(profile, scenario, activePatterns),
+    },
+    ...nextTranscript.slice(-12).map((t) => ({
+      role: t.role,
+      content: t.text,
+    })),
+  ];
+
+  try {
+    const { data, model } = await runLlmJson(c.env, messages, TurnReplySchema, {
+      maxTokens: 550,
+      temperature: 0.7,
+    });
+
+    const assistantTurn: TranscriptTurn = {
+      id: crypto.randomUUID(),
+      role: "assistant",
+      text: data.replyDe,
+      timestamp: new Date().toISOString(),
+      recastNoteUk: data.recastNoteUk ?? null,
+      hints: data.hints ?? [],
+      targetConnectorUsed: Boolean(data.targetConnectorUsed),
+    };
+
+    const fullTranscript = [...nextTranscript, assistantTurn];
+    await c.env.DB.prepare(
+      "UPDATE sessions SET transcript_json = ?, priming_done = 1 WHERE id = ?"
+    )
+      .bind(JSON.stringify(fullTranscript), id)
+      .run();
+
+    return c.json({
+      userTurn,
+      assistantTurn,
+      transcript: fullTranscript,
+      model,
+    });
+  } catch (err) {
+    if (err instanceof AiServiceError) {
+      // Save user turn anyway so input is never lost
+      await c.env.DB.prepare("UPDATE sessions SET transcript_json = ? WHERE id = ?")
+        .bind(JSON.stringify(nextTranscript), id)
+        .run();
+      return c.json({ error: err.message, userTurn }, err.status as 502 | 503);
+    }
+    throw err;
+  }
+});
+
+sessionRoutes.post("/sessions/:id/analyze", async (c) => {
+  const id = c.req.param("id");
+  const session = await getSessionById(c.env.DB, id);
+  if (!session) {
+    return c.json({ error: "Сесію не знайдено." }, 404);
+  }
+
+  const userTurns = session.transcript.filter((t) => t.role === "user");
+  if (userTurns.length === 0) {
+    return c.json(
+      { error: "Спочатку скажи або напиши хоча б 1–2 репліки у діалозі." },
+      400
+    );
+  }
+
+  const activePatterns = await getActivePatterns(c.env.DB);
+  const prompt = buildPostSessionAnalysisPrompt(
+    session.phase,
+    session.transcript,
+    activePatterns
+  );
+
+  try {
+    const { data, model } = await runLlmJson(
+      c.env,
+      [
+        {
+          role: "system",
+          content: "You are a precise DaF diagnostician. Return strictly valid JSON only.",
+        },
+        { role: "user", content: prompt },
+      ],
+      AnalysisResultSchema,
+      { maxTokens: 1400, temperature: 0.3 }
+    );
+
+    const reviewItems: SelfRepairItem[] = data.repairs.slice(0, 3).map((r) => ({
+      id: crypto.randomUUID(),
+      wrongQuote: r.wrongQuote,
+      promptUk: r.promptUk,
+      grammarHint: r.grammarHint,
+      targetRight: r.targetRight,
+      patternCode: r.patternCode,
+      repaired: false,
+    }));
+
+    const upgrades: UpgradeItem[] = data.upgrades.slice(0, 3).map((u) => ({
+      id: crypto.randomUUID(),
+      originalPhrase: u.originalPhrase,
+      noteUk: u.noteUk,
+      naturalVersion: u.naturalVersion,
+      formalVersion: u.formalVersion,
+      chunks: u.chunks,
+    }));
+
+    const nowIso = new Date().toISOString();
+    await c.env.DB.prepare(
+      `UPDATE sessions
+       SET review_items_json = ?, upgrades_json = ?, dialogue_done = 1, status = 'review'
+       WHERE id = ?`
+    )
+      .bind(JSON.stringify(reviewItems), JSON.stringify(upgrades), id)
+      .run();
+
+    // Update Fossilization Radar 30d counters based on analysis
+    for (const stat of data.patternStats) {
+      if (stat.occurrences > 0 || stat.correctUses > 0) {
+        await c.env.DB.prepare(
+          `UPDATE fossilization_patterns
+           SET occurrences_30d = occurrences_30d + ?,
+               correct_uses_30d = correct_uses_30d + ?,
+               last_seen_at = ?
+           WHERE code = ?`
+        )
+          .bind(stat.occurrences, stat.correctUses, nowIso, stat.patternCode)
+          .run();
+      }
+    }
+
+    const updated = await getSessionById(c.env.DB, id);
+    return c.json({ session: updated, model });
+  } catch (err) {
+    if (err instanceof AiServiceError) {
+      return c.json({ error: err.message }, err.status as 502 | 503);
+    }
+    throw err;
+  }
+});
+
+const RepairAttemptSchema = z.object({
+  attemptText: z.string().min(1).max(1000),
+});
+
+sessionRoutes.post("/sessions/:id/repair/:itemId", async (c) => {
+  const sessionId = c.req.param("id");
+  const itemId = c.req.param("itemId");
+
+  const session = await getSessionById(c.env.DB, sessionId);
+  if (!session) {
+    return c.json({ error: "Сесію не знайдено." }, 404);
+  }
+
+  const parsed = RepairAttemptSchema.safeParse(await c.req.json());
+  if (!parsed.success) {
+    return c.json({ error: "Проговори або введи свій варіант виправлення." }, 400);
+  }
+
+  const idx = session.review_items.findIndex((i) => i.id === itemId);
+  if (idx === -1) {
+    return c.json({ error: "Пункт самовиправлення не знайдено." }, 404);
+  }
+
+  const item = session.review_items[idx];
+  const attempt = parsed.data.attemptText.trim();
+
+  try {
+    const { data } = await runLlmJson(
+      c.env,
+      [
+        {
+          role: "system",
+          content: "You evaluate a German learner's self-repair attempt. Return JSON only.",
+        },
+        { role: "user", content: buildSelfRepairCheckPrompt(item, attempt) },
+      ],
+      RepairVerdictSchema,
+      { maxTokens: 350, temperature: 0.2 }
+    );
+
+    const nextItems = [...session.review_items];
+    nextItems[idx] = {
+      ...item,
+      userAttempt: attempt,
+      repaired: data.passed,
+      feedbackUk: data.feedbackUk,
+    };
+
+    const allRepaired = nextItems.every((i) => i.repaired);
+
+    await c.env.DB.prepare(
+      `UPDATE sessions
+       SET review_items_json = ?, repair_done = ?
+       WHERE id = ?`
+    )
+      .bind(JSON.stringify(nextItems), allRepaired ? 1 : Number(session.repair_done), sessionId)
+      .run();
+
+    if (data.passed && !item.repaired) {
+      await c.env.DB.prepare(
+        `UPDATE fossilization_patterns
+         SET self_repairs_30d = self_repairs_30d + 1
+         WHERE code = ?`
+      )
+        .bind(item.patternCode)
+        .run();
+    }
+
+    return c.json({
+      item: nextItems[idx],
+      allRepaired,
+    });
+  } catch (err) {
+    if (err instanceof AiServiceError) {
+      return c.json({ error: err.message }, err.status as 502 | 503);
+    }
+    throw err;
+  }
+});
+
+const UpgradeSaveSchema = z.object({
+  upgradeId: z.string().min(1),
+  chunkIndex: z.number().int().min(0),
+});
+
+sessionRoutes.post("/sessions/:id/upgrade-save", async (c) => {
+  const sessionId = c.req.param("id");
+  const session = await getSessionById(c.env.DB, sessionId);
+  if (!session) {
+    return c.json({ error: "Сесію не знайдено." }, 404);
+  }
+
+  const parsed = UpgradeSaveSchema.safeParse(await c.req.json());
+  if (!parsed.success) {
+    return c.json({ error: "Некоректний вибір чанку." }, 400);
+  }
+
+  const uIdx = session.upgrades.findIndex((u) => u.id === parsed.data.upgradeId);
+  if (uIdx === -1) {
+    return c.json({ error: "Апгрейд не знайдено." }, 404);
+  }
+  const chunk = session.upgrades[uIdx].chunks[parsed.data.chunkIndex];
+  if (!chunk) {
+    return c.json({ error: "Чанк не знайдено." }, 404);
+  }
+
+  // Avoid duplicate card phrases
+  const existing = await c.env.DB.prepare(
+    "SELECT id FROM fsrs_cards WHERE LOWER(phrase_de) = LOWER(?)"
+  )
+    .bind(chunk.phraseDe.trim())
+    .first<{ id: string }>();
+
+  const cardId = existing?.id ?? crypto.randomUUID();
+  if (!existing) {
+    const nowIso = new Date().toISOString();
+    // Schedule first review for tomorrow morning (Sleep Sandwich consolidation!)
+    const tomorrow = new Date(Date.now() + 12 * 3600 * 1000).toISOString();
+    await c.env.DB.prepare(
+      `INSERT INTO fsrs_cards
+       (id, phrase_de, article_or_pattern, translation_uk, context_sentence, register, phase, source_session_id, due, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+      .bind(
+        cardId,
+        chunk.phraseDe.trim(),
+        chunk.articleOrPattern.trim(),
+        chunk.translationUk.trim(),
+        chunk.contextSentence.trim(),
+        chunk.register,
+        session.phase,
+        sessionId,
+        tomorrow,
+        nowIso
+      )
+      .run();
+  }
+
+  const nextUpgrades = [...session.upgrades];
+  nextUpgrades[uIdx] = {
+    ...nextUpgrades[uIdx],
+    chunks: nextUpgrades[uIdx].chunks.map((ch, i) =>
+      i === parsed.data.chunkIndex ? { ...ch, savedCardId: cardId } : ch
+    ),
+  };
+
+  await c.env.DB.prepare(
+    "UPDATE sessions SET upgrades_json = ?, upgrade_done = 1 WHERE id = ?"
+  )
+    .bind(JSON.stringify(nextUpgrades), sessionId)
+    .run();
+
+  return c.json({
+    cardId,
+    alreadyExisted: Boolean(existing),
+    upgrades: nextUpgrades,
+  });
+});

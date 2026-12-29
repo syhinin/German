@@ -1,0 +1,38 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "deutsch-sprint",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-29",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/webhook/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "deutsch-sprint-db",
+      "database_id": "247459b6-9e4e-432b-94ad-f0e6dc23dfe8",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // R2 is optional for Stage 1 (no credit card needed). Uncomment once R2 is enabled in Dashboard for Stage 2 audio/Time Machine:
+  // "r2_buckets": [
+  //   {
+  //     "binding": "AUDIO_BUCKET",
+  //     "bucket_name": "deutsch-sprint-audio"
+  //   }
+  // ],
+  "ai": {
+    "binding": "AI"
+  },
+  "triggers": {
+    "crons": ["0 7 * * *", "0 19 * * *"]
+  }
+}

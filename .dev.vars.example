@@ -1,0 +1,15 @@
+# Local dev secrets (copy to .dev.vars; never commit .dev.vars)
+# In production set via: npx wrangler secret put <NAME>
+
+# Personal web PIN/token for browser access (omit locally for open-dev mode)
+# APP_ACCESS_KEY=your-secret-pin-or-token
+
+# Telegram Bot & Mini App authentication
+# TELEGRAM_BOT_TOKEN=123456:ABCDEF...
+# TELEGRAM_WEBHOOK_SECRET=random-webhook-secret
+# ALLOWED_TELEGRAM_USER_ID=123456789
+# APP_PUBLIC_URL=https://deutsch-sprint.<subdomain>.workers.dev
+
+# Optional free-tier Microsoft Azure Speech TTS (F0: 500k chars/month free)
+# AZURE_SPEECH_KEY=your-azure-key
+# AZURE_SPEECH_REGION=westeurope

@@ -1,0 +1,82 @@
+import { Hono } from "hono";
+import type { AppEnv, AppVariables } from "./types";
+import type { HealthPayload } from "../shared/types";
+import { authMiddleware, getAuthMode } from "./middleware/auth";
+import { ensureSeeded } from "./lib/seed";
+import { todayRoutes } from "./routes/today";
+import { sessionRoutes } from "./routes/sessions";
+import { voiceRoutes } from "./routes/voice";
+import { fsrsRoutes } from "./routes/fsrs";
+import { radarRoutes } from "./routes/radar";
+import { bridgeRoutes } from "./routes/bridge";
+import { handleScheduledReminder, telegramRoutes } from "./routes/telegram";
+
+const app = new Hono<{ Bindings: AppEnv; Variables: AppVariables }>();
+
+// Public health check
+app.get("/api/health", async (c) => {
+  let dbOk = false;
+  try {
+    await c.env.DB.prepare("SELECT 1 as ok").first();
+    dbOk = true;
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: "health_db_error",
+        error: err instanceof Error ? err.message : String(err),
+      })
+    );
+  }
+
+  const payload: HealthPayload = {
+    ok: dbOk,
+    authMode: getAuthMode(c.env),
+    dbOk,
+    aiBound: Boolean(c.env.AI),
+    azureTtsConfigured: Boolean(c.env.AZURE_SPEECH_KEY && c.env.AZURE_SPEECH_REGION),
+    telegramConfigured: Boolean(c.env.TELEGRAM_BOT_TOKEN),
+    timestamp: new Date().toISOString(),
+  };
+
+  return c.json(payload, dbOk ? 200 : 500);
+});
+
+// Telegram webhook (verified via TELEGRAM_WEBHOOK_SECRET inside route)
+app.route("/", telegramRoutes);
+
+// Protected API middleware: auth + idempotent DB seed
+app.use("/api/*", authMiddleware);
+app.use("/api/*", async (c, next) => {
+  await ensureSeeded(c.env.DB);
+  await next();
+});
+
+// Mount feature routes
+app.route("/api", todayRoutes);
+app.route("/api", sessionRoutes);
+app.route("/api", voiceRoutes);
+app.route("/api", fsrsRoutes);
+app.route("/api", radarRoutes);
+app.route("/api", bridgeRoutes);
+
+app.onError((err, c) => {
+  console.error(
+    JSON.stringify({
+      event: "unhandled_error",
+      path: c.req.path,
+      method: c.req.method,
+      error: err.message,
+    })
+  );
+  return c.json(
+    { error: "Внутрішня помилка сервера. Спробуй ще раз." },
+    500
+  );
+});
+
+export default {
+  fetch: app.fetch,
+  async scheduled(controller: ScheduledController, env: AppEnv, ctx: ExecutionContext) {
+    ctx.waitUntil(handleScheduledReminder(env, controller.cron));
+  },
+} satisfies ExportedHandler<AppEnv>;

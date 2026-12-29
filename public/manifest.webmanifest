@@ -1,0 +1,10 @@
+{
+  "name": "DeutschSprint — Німецька A2 → C1",
+  "short_name": "DeutschSprint",
+  "description": "Персональний AI-тренажер німецької мови (30 хв/день, FSRS-6, Радар фосилізації)",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0f172a",
+  "icons": []
+}

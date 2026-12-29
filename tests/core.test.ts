@@ -1,0 +1,193 @@
+import { describe, expect, it } from "vitest";
+import { getIntervalPreviews, scheduleReview } from "../src/worker/lib/fsrs";
+import { verifyTelegramInitData } from "../src/worker/middleware/auth";
+import { parseContentPackJson } from "../src/worker/lib/bridge-schema";
+import type { FsrsCard } from "../src/shared/types";
+
+function makeCard(overrides: Partial<FsrsCard> = {}): FsrsCard {
+  const nowIso = "2026-12-29T10:00:00.000Z";
+  return {
+    id: "test-card-1",
+    phrase_de: "warten auf (+ Akk)",
+    article_or_pattern: "auf jdn./etw. (Akk)",
+    translation_uk: "чекати на",
+    context_sentence: "Ich warte auf den Bus.",
+    register: "standard",
+    phase: 0,
+    source_session_id: null,
+    due: nowIso,
+    stability: 0,
+    difficulty: 0,
+    elapsed_days: 0,
+    scheduled_days: 0,
+    learning_steps: 0,
+    reps: 0,
+    lapses: 0,
+    state: 0,
+    last_review: null,
+    created_at: nowIso,
+    ...overrides,
+  };
+}
+
+async function signTelegramInitData(
+  paramsObj: Record<string, string>,
+  botToken: string
+): Promise<string> {
+  const encoder = new TextEncoder();
+  const pairs = Object.entries(paramsObj)
+    .map(([k, v]) => `${k}=${v}`)
+    .sort()
+    .join("\n");
+
+  const secretKeyRaw = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode("WebAppData"),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const secretKeyBytes = await crypto.subtle.sign(
+    "HMAC",
+    secretKeyRaw,
+    encoder.encode(botToken)
+  );
+  const dataKey = await crypto.subtle.importKey(
+    "raw",
+    secretKeyBytes,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sigBytes = await crypto.subtle.sign("HMAC", dataKey, encoder.encode(pairs));
+  const hash = Array.from(new Uint8Array(sigBytes))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  const sp = new URLSearchParams({ ...paramsObj, hash });
+  return sp.toString();
+}
+
+describe("FSRS-6 scheduling", () => {
+  it("computes 4 interval previews and advances due date on Good/Easy", () => {
+    const now = new Date("2026-12-29T10:00:00.000Z");
+    const card = makeCard();
+    const previews = getIntervalPreviews(card, now);
+
+    expect(previews).toHaveLength(4);
+    expect(previews.map((p) => p.rating)).toEqual([1, 2, 3, 4]);
+
+    const { update: goodUpdate } = scheduleReview(card, 3, now);
+    expect(goodUpdate.reps).toBe(1);
+    expect(new Date(goodUpdate.due).getTime()).toBeGreaterThan(now.getTime());
+
+    const { update: easyUpdate } = scheduleReview(card, 4, now);
+    expect(new Date(easyUpdate.due).getTime()).toBeGreaterThan(
+      new Date(goodUpdate.due).getTime()
+    );
+
+    const { update: againUpdate } = scheduleReview(card, 1, now);
+    expect(againUpdate.reps).toBe(1);
+    expect(new Date(againUpdate.due).getTime()).toBeLessThanOrEqual(
+      new Date(goodUpdate.due).getTime()
+    );
+  });
+});
+
+describe("Telegram initData HMAC verification", () => {
+  const botToken = "123456:TEST_BOT_TOKEN";
+  const nowSec = 1798538400; // 2026-12-29
+
+  it("accepts valid signature and allowed user", async () => {
+    const initData = await signTelegramInitData(
+      {
+        auth_date: String(nowSec - 60),
+        query_id: "AAHdF6IQAAAAAN0XohDhrOrc",
+        user: JSON.stringify({ id: 424242, username: "tester" }),
+      },
+      botToken
+    );
+
+    const res = await verifyTelegramInitData(initData, botToken, {
+      allowedUserId: "424242",
+      nowSec,
+    });
+    expect(res.valid).toBe(true);
+    expect(res.userId).toBe("424242");
+  });
+
+  it("rejects tampered signature", async () => {
+    const initData = await signTelegramInitData(
+      {
+        auth_date: String(nowSec - 60),
+        user: JSON.stringify({ id: 424242 }),
+      },
+      botToken
+    );
+    const tampered = initData.replace("424242", "999999");
+    const res = await verifyTelegramInitData(tampered, botToken, { nowSec });
+    expect(res.valid).toBe(false);
+  });
+
+  it("rejects expired auth_date", async () => {
+    const initData = await signTelegramInitData(
+      {
+        auth_date: String(nowSec - 90000),
+        user: JSON.stringify({ id: 424242 }),
+      },
+      botToken
+    );
+    const res = await verifyTelegramInitData(initData, botToken, { nowSec });
+    expect(res.valid).toBe(false);
+    expect(res.reason).toBe("expired");
+  });
+});
+
+describe("Gemini Pro Content Bridge parser", () => {
+  it("strips markdown fences and validates scenarios + cards", () => {
+    const raw = [
+      "```json",
+      JSON.stringify({
+        title: "Тестовий тиждень A2->B1",
+        phase: 0,
+        scenarios: [
+          {
+            day_of_week: 1,
+            kind: "dialogue",
+            title: "Розмова про відпустку",
+            topic_tag: "Reisen",
+            ai_role: "Kollege Max",
+            situation_uk: "Розкажи колезі Максу, куди ти плануєш поїхати у відпустку.",
+            situation_de: "Erzähle deinem Kollegen Max von deinen Urlaubsplänen.",
+            system_prompt: "Stelle Fragen mit weil und wann.",
+            target_connectors: ["weil", "obwohl"],
+            hints: ["Ich fahre nach ..., weil ..."],
+          },
+        ],
+        cards: [
+          {
+            phrase_de: "sich erholen von (+ Dat)",
+            article_or_pattern: "von der Arbeit",
+            translation_uk: "відпочити від",
+            context_sentence: "Im Urlaub möchte ich mich von der Arbeit erholen.",
+            register: "standard",
+          },
+        ],
+      }),
+      "```",
+    ].join("\n");
+
+    const parsed = parseContentPackJson(raw);
+    expect(parsed.scenarios).toHaveLength(1);
+    expect(parsed.cards).toHaveLength(1);
+    expect(parsed.title).toBe("Тестовий тиждень A2->B1");
+  });
+
+  it("rejects empty packs", () => {
+    expect(() =>
+      parseContentPackJson(
+        JSON.stringify({ title: "Empty", phase: 0, scenarios: [], cards: [] })
+      )
+    ).toThrow();
+  });
+});
