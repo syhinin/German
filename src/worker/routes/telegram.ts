@@ -61,6 +61,40 @@ export async function sendTelegramMessage(
   return true;
 }
 
+export async function sendTelegramAudio(
+  botToken: string,
+  chatId: string | number,
+  audioBytes: Uint8Array,
+  filename: string,
+  caption: string,
+  title: string
+): Promise<boolean> {
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  form.append("caption", caption.slice(0, 1000));
+  form.append("parse_mode", "HTML");
+  form.append("title", title.slice(0, 80));
+  form.append("performer", "DeutschSprint i+1");
+  form.append(
+    "audio",
+    new Blob([audioBytes.buffer as ArrayBuffer], { type: "audio/mpeg" }),
+    filename
+  );
+
+  const res = await fetch(`https://api.telegram.org/bot${botToken}/sendAudio`, {
+    method: "POST",
+    body: form,
+  });
+
+  if (!res.ok) {
+    console.error(
+      JSON.stringify({ event: "telegram_send_audio_failed", status: res.status })
+    );
+    return false;
+  }
+  return true;
+}
+
 telegramRoutes.post("/webhook/telegram", async (c) => {
   if (c.env.TELEGRAM_WEBHOOK_SECRET) {
     const secretHeader = c.req.header("X-Telegram-Bot-Api-Secret-Token") ?? "";

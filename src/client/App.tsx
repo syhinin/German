@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   CalendarCheck,
+  Headphones,
   KeyRound,
+  Mic,
   Moon,
   Radar,
   Repeat,
@@ -20,6 +22,8 @@ import { SessionView } from "./views/SessionView";
 import { FsrsView } from "./views/FsrsView";
 import { RadarView } from "./views/RadarView";
 import { StudioView } from "./views/StudioView";
+import { MonologueView } from "./views/MonologueView";
+import { ListeningView } from "./views/ListeningView";
 import type {
   Scenario,
   SplitPart,
@@ -28,7 +32,14 @@ import type {
   UserProfile,
 } from "../shared/types";
 
-type NavRoute = "today" | "fsrs" | "radar" | "studio" | "session";
+type NavRoute =
+  | "today"
+  | "monologue"
+  | "listening"
+  | "fsrs"
+  | "radar"
+  | "studio"
+  | "session";
 
 export function App() {
   const [route, setRoute] = useState<NavRoute>("today");
@@ -182,6 +193,23 @@ export function App() {
           )}
           <button
             type="button"
+            onClick={() => setRoute("studio")}
+            className="flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition"
+            style={{
+              backgroundColor:
+                route === "studio" ? "var(--accent-soft)" : "var(--bg-card)",
+              color:
+                route === "studio" ? "var(--accent-text)" : "var(--text-primary)",
+              border: `1px solid ${
+                route === "studio" ? "var(--accent-border)" : "var(--border-strong)"
+              }`,
+            }}
+          >
+            <Sparkles className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+            <span className="hidden sm:inline">Студія</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setTheme((prev) => toggleTheme(prev))}
             className="btn-secondary flex h-9 w-9 items-center justify-center rounded-xl"
             aria-label={theme === "dark" ? "Світла тема" : "Темна тема"}
@@ -217,6 +245,10 @@ export function App() {
             void loadToday();
           }}
         />
+      ) : route === "monologue" ? (
+        <MonologueView profile={todayData.profile} />
+      ) : route === "listening" ? (
+        <ListeningView profile={todayData.profile} />
       ) : route === "fsrs" ? (
         <FsrsView
           profile={todayData.profile}
@@ -237,6 +269,8 @@ export function App() {
           onOpenFsrs={() => setRoute("fsrs")}
           onOpenRadar={() => setRoute("radar")}
           onOpenStudio={() => setRoute("studio")}
+          onOpenMonologue={() => setRoute("monologue")}
+          onOpenListening={() => setRoute("listening")}
         />
       )}
 
@@ -248,7 +282,7 @@ export function App() {
           borderTop: "1px solid var(--border-subtle)",
         }}
       >
-        <div className="mx-auto grid max-w-3xl grid-cols-4 px-2 py-1.5">
+        <div className="mx-auto grid max-w-3xl grid-cols-5 px-1.5 py-1.5">
           <NavButton
             active={route === "today" || route === "session"}
             icon={<CalendarCheck className="h-5 w-5" />}
@@ -257,6 +291,18 @@ export function App() {
               setRoute("today");
               void loadToday();
             }}
+          />
+          <NavButton
+            active={route === "monologue"}
+            icon={<Mic className="h-5 w-5" />}
+            label="Монолог"
+            onClick={() => setRoute("monologue")}
+          />
+          <NavButton
+            active={route === "listening"}
+            icon={<Headphones className="h-5 w-5" />}
+            label="Слухання"
+            onClick={() => setRoute("listening")}
           />
           <NavButton
             active={route === "fsrs"}
@@ -270,12 +316,6 @@ export function App() {
             icon={<Radar className="h-5 w-5" />}
             label="Радар"
             onClick={() => setRoute("radar")}
-          />
-          <NavButton
-            active={route === "studio"}
-            icon={<Sparkles className="h-5 w-5" />}
-            label="Студія"
-            onClick={() => setRoute("studio")}
           />
         </div>
       </nav>

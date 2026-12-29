@@ -6,7 +6,9 @@ import {
   Circle,
   Clock,
   Flame,
+  Headphones,
   MessageSquare,
+  Mic,
   Radar,
   Repeat,
   Sparkles,
@@ -27,6 +29,8 @@ interface TodayViewProps {
   onOpenFsrs: () => void;
   onOpenRadar: () => void;
   onOpenStudio: () => void;
+  onOpenMonologue: () => void;
+  onOpenListening: () => void;
   starting: boolean;
 }
 
@@ -36,6 +40,8 @@ export function TodayView({
   onOpenFsrs,
   onOpenRadar,
   onOpenStudio,
+  onOpenMonologue,
+  onOpenListening,
   starting,
 }: TodayViewProps) {
   const { profile, scenario, phaseScenarios, session } = data;
@@ -336,6 +342,49 @@ export function TodayView({
           ))}
         </div>
       </section>
+
+      {/* Stage 2 Quick Launch: Monologue + D-A-CH Listening */}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={onOpenMonologue}
+          className="card flex items-start gap-3 p-4 text-left transition hover:opacity-95"
+        >
+          <div
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+            style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-text)" }}
+          >
+            <Mic className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="text-sm font-bold">
+              Монолог {profile.phase === 0 ? "2→1.5→1" : "3→2→1.5"}
+            </div>
+            <div className="text-secondary mt-0.5 text-xs">
+              VAD-паузи, 60 с піт-стоп і «Машина часу» в D1
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenListening}
+          className="card flex items-start gap-3 p-4 text-left transition hover:opacity-95"
+        >
+          <div
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+            style={{ backgroundColor: "var(--success-bg)", color: "var(--success-text)" }}
+          >
+            <Headphones className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="text-sm font-bold">D-A-CH + Shadowing</div>
+            <div className="text-secondary mt-0.5 text-xs">
+              Single-Pass, редукції та подкаст у дорогу (i+1)
+            </div>
+          </div>
+        </button>
+      </div>
 
       {/* Fossilization Radar Preview + Bridge CTA */}
       <div className="grid gap-4 sm:grid-cols-2">

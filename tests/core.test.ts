@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { getIntervalPreviews, scheduleReview } from "../src/worker/lib/fsrs";
 import { verifyTelegramInitData } from "../src/worker/middleware/auth";
 import { parseContentPackJson } from "../src/worker/lib/bridge-schema";
+import {
+  analyzePcmSamples,
+  countGermanSyllables,
+} from "../src/client/lib/vad-metrics";
 import type { FsrsCard } from "../src/shared/types";
 
 function makeCard(overrides: Partial<FsrsCard> = {}): FsrsCard {
@@ -189,5 +193,67 @@ describe("Gemini Pro Content Bridge parser", () => {
         JSON.stringify({ title: "Empty", phase: 0, scenarios: [], cards: [] })
       )
     ).toThrow();
+  });
+
+  it("validates listening_clips in imported packs", () => {
+    const parsed = parseContentPackJson(
+      JSON.stringify({
+        title: "Listening Pack",
+        phase: 1,
+        listening_clips: [
+          {
+            accent: "de-CH",
+            title: "Zug nach Bern",
+            transcript_clean: "Grüezi! Das Billett nach Bern kostet dreißig Franken.",
+            reductions: [
+              { spoken: "Billett", standard: "Fahrkarte", noteUk: "Швейцарський стандарт" },
+            ],
+            questions: [
+              {
+                questionUk: "Що таке Billett?",
+                options: ["Квиток", "Перон"],
+                correctIndex: 0,
+              },
+            ],
+          },
+        ],
+      })
+    );
+    expect(parsed.listening_clips).toHaveLength(1);
+    expect(parsed.listening_clips[0].accent).toBe("de-CH");
+  });
+});
+
+describe("Client-side VAD fluency metrics", () => {
+  it("counts German syllables with diphthongs accurately", () => {
+    expect(countGermanSyllables("Entscheidung")).toBe(3); // Ent-schei-dung
+    expect(countGermanSyllables("Hallo Welt")).toBe(3); // Hal-lo Welt
+    expect(countGermanSyllables("Hausfreund")).toBe(2); // Haus-freund
+  });
+
+  it("detects >= 250 ms pauses and computes speech vs articulation rate", () => {
+    const sampleRate = 1000; // 1 kHz synthetic signal (20 ms = 20 samples)
+    const totalSamples = 2500; // 2.5 seconds
+    const pcm = new Float32Array(totalSamples);
+
+    // Speech burst 1: 0.2s - 0.8s (0.6s)
+    for (let i = 200; i < 800; i++) pcm[i] = Math.sin(i * 0.5) * 0.3;
+    // Silence gap: 0.8s - 1.2s (400 ms >= 250 ms -> 1 pause!)
+    // Speech burst 2: 1.2s - 1.8s (0.6s)
+    for (let i = 1200; i < 1800; i++) pcm[i] = Math.sin(i * 0.5) * 0.3;
+    // Silence gap: 1.8s - 2.1s (300 ms >= 250 ms -> 2nd pause!)
+    // Speech burst 3: 2.1s - 2.4s (0.3s)
+    for (let i = 2100; i < 2400; i++) pcm[i] = Math.sin(i * 0.5) * 0.3;
+
+    const metrics = analyzePcmSamples(
+      pcm,
+      sampleRate,
+      "Ich habe heute ein sehr wichtiges Buch gelesen"
+    );
+
+    expect(metrics.pauseCount).toBe(2);
+    expect(metrics.avgPauseMs).toBeGreaterThanOrEqual(280);
+    expect(metrics.articulationRateSpm).toBeGreaterThan(metrics.speechRateSpm);
+    expect(metrics.meanLengthRun).toBeGreaterThan(1);
   });
 });

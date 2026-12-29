@@ -23,17 +23,18 @@ export class AudioRecorder {
   private chunks: Blob[] = [];
   private startedAt = 0;
 
-  async start(): Promise<void> {
+  async start(options?: { bitsPerSecond?: number }): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) {
       throw new Error("Цей браузер не підтримує запис з мікрофона.");
     }
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     const mimeType = pickRecorderMimeType();
+    const audioBitsPerSecond = options?.bitsPerSecond ?? 16000; // ~120 KB/min, ideal for D1 BLOBs
     this.chunks = [];
     this.startedAt = Date.now();
     this.mediaRecorder = mimeType
-      ? new MediaRecorder(this.stream, { mimeType })
-      : new MediaRecorder(this.stream);
+      ? new MediaRecorder(this.stream, { mimeType, audioBitsPerSecond })
+      : new MediaRecorder(this.stream, { audioBitsPerSecond });
 
     this.mediaRecorder.ondataavailable = (ev) => {
       if (ev.data && ev.data.size > 0) {

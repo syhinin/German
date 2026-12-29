@@ -9,6 +9,9 @@ import { voiceRoutes } from "./routes/voice";
 import { fsrsRoutes } from "./routes/fsrs";
 import { radarRoutes } from "./routes/radar";
 import { bridgeRoutes } from "./routes/bridge";
+import { fluencyRoutes } from "./routes/fluency";
+import { listeningRoutes } from "./routes/listening";
+import { podcastRoutes } from "./routes/podcasts";
 import { handleScheduledReminder, telegramRoutes } from "./routes/telegram";
 
 const app = new Hono<{ Bindings: AppEnv; Variables: AppVariables }>();
@@ -58,6 +61,9 @@ app.route("/api", voiceRoutes);
 app.route("/api", fsrsRoutes);
 app.route("/api", radarRoutes);
 app.route("/api", bridgeRoutes);
+app.route("/api", fluencyRoutes);
+app.route("/api", listeningRoutes);
+app.route("/api", podcastRoutes);
 
 app.onError((err, c) => {
   console.error(

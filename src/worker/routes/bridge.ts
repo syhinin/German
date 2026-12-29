@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv, AppVariables } from "../types";
-import type { ContentPackSummary, SelfRepairItem } from "../../shared/types";
+import { ACCENT_TO_VOICE, type ContentPackSummary, type SelfRepairItem } from "../../shared/types";
 import {
   getActivePatterns,
   getOwnerProfile,
@@ -149,6 +149,30 @@ bridgeRoutes.post("/bridge/import", async (c) => {
     }
   }
 
+  for (const clip of pack.listening_clips) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO listening_clips
+           (id, phase, accent, voice_name, title, topic_tag, transcript_clean, transcript_reduced, reductions_json, questions_json, source, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'gemini_bridge', ?)`
+        )
+        .bind(
+          crypto.randomUUID(),
+          pack.phase,
+          clip.accent,
+          ACCENT_TO_VOICE[clip.accent],
+          clip.title,
+          clip.topic_tag,
+          clip.transcript_clean,
+          clip.transcript_reduced ?? clip.transcript_clean,
+          JSON.stringify(clip.reductions),
+          JSON.stringify(clip.questions),
+          nowIso
+        )
+    );
+  }
+
   statements.push(
     db
       .prepare(
@@ -177,6 +201,7 @@ bridgeRoutes.post("/bridge/import", async (c) => {
         phase: pack.phase,
         scenarios_count: pack.scenarios.length,
         cards_count: insertedCards,
+        listening_clips_count: pack.listening_clips.length,
         skipped_duplicate_cards: pack.cards.length - insertedCards,
         imported_at: nowIso,
       },

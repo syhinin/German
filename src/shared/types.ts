@@ -3,6 +3,7 @@ export type TargetExam = "universal" | "goethe" | "telc";
 export type SessionMode = "20+10" | "15+15" | "30";
 export type SplitPart = "full" | "evening" | "morning";
 export type TtsVoice = "de-DE-KatjaNeural" | "de-AT-IngridNeural" | "de-CH-LeniNeural";
+export type DachAccent = "de-DE" | "de-AT" | "de-CH";
 
 export interface UserProfile {
   id: string;
@@ -193,6 +194,128 @@ export interface HealthPayload {
   timestamp: string;
 }
 
+// ===== STAGE 2 TYPES =====
+
+export interface FluencyMetrics {
+  durationMs: number;
+  speakingMs: number;
+  wordCount: number;
+  syllableCount: number;
+  speechRateSpm: number;
+  articulationRateSpm: number;
+  meanLengthRun: number;
+  pauseCount: number;
+  avgPauseMs: number;
+  midClausePauseRatio: number;
+}
+
+export interface PitstopUpgrade {
+  phraseDe: string;
+  translationUk: string;
+  exampleDe: string;
+}
+
+export interface PitstopFeedback {
+  grammarFixUk: string;
+  wrongQuote: string;
+  rightQuote: string;
+  patternCode: string;
+  upgrades: PitstopUpgrade[];
+}
+
+export interface FluencyRecording {
+  id: string;
+  session_date: string;
+  topic_key: string;
+  topic_title: string;
+  round_number: number;
+  phase: Phase;
+  audio_id: string | null;
+  duration_ms: number;
+  transcript: string;
+  word_count: number;
+  syllable_count: number;
+  speech_rate_spm: number;
+  articulation_rate_spm: number;
+  mean_length_run: number;
+  pause_count: number;
+  avg_pause_ms: number;
+  mid_clause_pause_ratio: number;
+  pitstop: PitstopFeedback | null;
+  is_checkpoint: boolean;
+  created_at: string;
+}
+
+export interface AudioStorageStats {
+  count: number;
+  totalBytes: number;
+  budgetBytes: number;
+  backend: "d1" | "r2";
+}
+
+export interface TimeMachineComparison {
+  older: FluencyRecording;
+  newer: FluencyRecording;
+  deltas: {
+    speechRateSpm: number;
+    articulationRateSpm: number;
+    meanLengthRun: number;
+    pauseCount: number;
+    midClausePauseRatio: number;
+  };
+  aiComparison: {
+    summaryUk: string;
+    improvementsUk: string[];
+    nextFocusUk: string;
+    progressVerdict: "improved" | "steady" | "needs_focus";
+  } | null;
+}
+
+export interface ListeningReduction {
+  spoken: string;
+  standard: string;
+  noteUk: string;
+}
+
+export interface ListeningQuestion {
+  questionUk: string;
+  options: string[];
+  correctIndex: number;
+  explanationUk: string;
+}
+
+export interface ListeningClip {
+  id: string;
+  phase: Phase;
+  accent: DachAccent;
+  voice_name: TtsVoice;
+  title: string;
+  topic_tag: string;
+  transcript_clean: string;
+  transcript_reduced: string;
+  reductions: ListeningReduction[];
+  questions: ListeningQuestion[];
+  source: string;
+  single_pass_score: number | null;
+  shadowing_runs: number;
+  last_practiced_at: string | null;
+  created_at: string;
+}
+
+export interface DailyPodcast {
+  id: string;
+  podcast_date: string;
+  phase: Phase;
+  accent: DachAccent;
+  title: string;
+  script_de: string;
+  summary_uk: string;
+  featured_chunks: { phraseDe: string; translationUk: string }[];
+  audio_id: string | null;
+  sent_to_telegram: boolean;
+  created_at: string;
+}
+
 export const PHASE_META: Record<
   Phase,
   { badge: string; title: string; subtitle: string; targetLabel: string }
@@ -227,8 +350,14 @@ export const DAY_NAMES_UK: Record<number, string> = {
   7: "Неділя",
 };
 
-export const TTS_VOICES: { id: TtsVoice; label: string; region: string }[] = [
+export const TTS_VOICES: { id: TtsVoice; label: string; region: DachAccent }[] = [
   { id: "de-DE-KatjaNeural", label: "Німеччина (Katja)", region: "de-DE" },
   { id: "de-AT-IngridNeural", label: "Австрія (Ingrid)", region: "de-AT" },
   { id: "de-CH-LeniNeural", label: "Швейцарія (Leni)", region: "de-CH" },
 ];
+
+export const ACCENT_TO_VOICE: Record<DachAccent, TtsVoice> = {
+  "de-DE": "de-DE-KatjaNeural",
+  "de-AT": "de-AT-IngridNeural",
+  "de-CH": "de-CH-LeniNeural",
+};

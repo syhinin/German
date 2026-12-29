@@ -274,3 +274,108 @@ ${radarLines || "- Satzklammer, Kasus, Artikel"}
   ]
 }`;
 }
+
+export function buildMonologuePitstopPrompt(
+  phase: Phase,
+  topicTitle: string,
+  transcript: string,
+  activePatterns: FossilizationPattern[]
+): string {
+  const radar = activePatterns
+    .slice(0, 3)
+    .map((p) => `- ${p.code}: ${p.title_de}`)
+    .join("\n");
+
+  return `You are a concise DaF coach giving a 60-second "Pit-Stop" between Round 1 and Round 2 of a German fluency monologue drill (modified 4/3/2 technique).
+
+LEVEL: ${PHASE_META[phase].badge} (target: ${PHASE_META[phase].targetLabel})
+TOPIC: ${topicTitle}
+TRACKED FOSSILIZATION PATTERNS:
+${radar || "Satzklammer, Kasus, Artikel"}
+
+LEARNER'S ROUND 1 TRANSCRIPT:
+${transcript}
+
+TASK:
+1. Pick the SINGLE most important grammatical error to fix immediately (prefer tracked patterns).
+2. Suggest EXACTLY 2 reusable German connectors/chunks at ${PHASE_META[phase].targetLabel} level that fit this exact topic and will make Round 2 sound smoother and more precise.
+
+Respond strictly with valid JSON only (no markdown fences):
+{
+  "grammarFixUk": "1 short sentence in Ukrainian explaining what to watch in Round 2",
+  "wrongQuote": "short quote from transcript (or empty string if clean)",
+  "rightQuote": "clean corrected German version",
+  "patternCode": "matching pattern code or general",
+  "upgrades": [
+    {
+      "phraseDe": "reusable German chunk/connector",
+      "translationUk": "Ukrainian meaning",
+      "exampleDe": "short natural example sentence on this topic"
+    }
+  ]
+}`;
+}
+
+export function buildTimeMachineComparePrompt(
+  topicTitle: string,
+  older: { date: string; transcript: string; speechRateSpm: number; meanLengthRun: number; pauseCount: number },
+  newer: { date: string; transcript: string; speechRateSpm: number; meanLengthRun: number; pauseCount: number }
+): string {
+  return `You are an expert DaF assessor performing a pairwise longitudinal comparison ("Time Machine") of the same learner speaking on the same topic over time.
+
+TOPIC: ${topicTitle}
+
+EARLIER RECORDING (${older.date}):
+- Speech rate: ${older.speechRateSpm} syllables/min | MLR: ${older.meanLengthRun} words/run | Pauses: ${older.pauseCount}
+- Transcript: ${older.transcript}
+
+NEWER RECORDING (${newer.date}):
+- Speech rate: ${newer.speechRateSpm} syllables/min | MLR: ${newer.meanLengthRun} words/run | Pauses: ${newer.pauseCount}
+- Transcript: ${newer.transcript}
+
+Compare vocabulary richness, sentence cohesion (connectors/Satzklammer), grammatical accuracy, and fluency honestly in Ukrainian.
+Respond strictly with valid JSON only:
+{
+  "summaryUk": "2-3 concrete sentences comparing the two performances",
+  "improvementsUk": ["concrete improvement 1", "concrete improvement 2"],
+  "nextFocusUk": "1 specific actionable focus for the next 2 weeks",
+  "progressVerdict": "improved"
+}`;
+}
+
+export function buildDailyPodcastPrompt(
+  profile: UserProfile,
+  activeChunks: FsrsCard[],
+  activePatterns: FossilizationPattern[],
+  accent: string
+): string {
+  const chunkList = activeChunks
+    .slice(0, 6)
+    .map((c) => `- ${c.phrase_de} (${c.translation_uk})`)
+    .join("\n");
+  const patterns = activePatterns
+    .slice(0, 2)
+    .map((p) => p.title_de)
+    .join("; ");
+
+  return `You are a German audio-podcast writer creating a short, engaging 2-3 minute i+1 listening digest (approx. 260-340 German words) for a Ukrainian learner listening on the go.
+
+LEVEL: ${PHASE_META[profile.phase].badge}
+ACCENT VARIANT: ${accent} (use standard ${accent} vocabulary naturally — e.g. subtle Servus/Grüezi/Billett if de-AT/de-CH)
+LEARNER INTERESTS: ${profile.interests.join(", ")}
+GRAMMAR FOCUS TO MODEL NATURALLY: ${patterns || "clear Satzklammer and Nebensätze"}
+
+INCLUDE AT LEAST 3 OF THESE ACTIVE FSRS CHUNKS NATURALLY:
+${chunkList || "- eine Entscheidung treffen\n- warten auf\n- Bescheid geben"}
+
+Keep sentences natural, warm, and comprehensible (96-98% i+1 coverage).
+Respond strictly with valid JSON only:
+{
+  "title": "Short catching German title (max 70 chars)",
+  "summaryUk": "2 sentences in Ukrainian summarizing what this episode is about",
+  "scriptDe": "Full spoken podcast monologue in natural German (260-340 words, plain paragraphs, no stage directions)",
+  "featuredChunks": [
+    { "phraseDe": "...", "translationUk": "..." }
+  ]
+}`;
+}

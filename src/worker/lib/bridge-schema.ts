@@ -27,20 +27,50 @@ export const CardImportSchema = z.object({
     .default("standard"),
 });
 
+export const ListeningClipImportSchema = z.object({
+  accent: z.enum(["de-DE", "de-AT", "de-CH"]).optional().default("de-DE"),
+  title: z.string().min(3).max(120),
+  topic_tag: z.string().min(2).max(60).optional().default("Alltag & Arbeit"),
+  transcript_clean: z.string().min(20).max(2500),
+  transcript_reduced: z.string().min(10).max(2500).optional(),
+  reductions: z
+    .array(
+      z.object({
+        spoken: z.string().min(1).max(80),
+        standard: z.string().min(1).max(80),
+        noteUk: z.string().min(1).max(240),
+      })
+    )
+    .max(8)
+    .optional()
+    .default([]),
+  questions: z
+    .array(
+      z.object({
+        questionUk: z.string().min(3).max(240),
+        options: z.array(z.string().min(1).max(160)).min(2).max(4),
+        correctIndex: z.number().int().min(0).max(3),
+        explanationUk: z.string().max(240).optional().default(""),
+      })
+    )
+    .max(5)
+    .optional()
+    .default([]),
+});
+
 export const ContentPackImportSchema = z.object({
   title: z.string().min(2).max(120).optional().default("Gemini Pro Content Pack"),
   phase: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional().default(0),
   scenarios: z.array(ScenarioImportSchema).max(20).optional().default([]),
   cards: z.array(CardImportSchema).max(60).optional().default([]),
+  listening_clips: z.array(ListeningClipImportSchema).max(12).optional().default([]),
 });
 
 export type ContentPackImport = z.infer<typeof ContentPackImportSchema>;
 
 export function stripJsonFences(raw: string): string {
   let cleaned = raw.trim();
-  // Remove optional <thought>...</thought> blocks if present
   cleaned = cleaned.replace(/<thought>[\s\S]*?<\/thought>/gi, "").trim();
-  // Remove markdown ```json ... ``` or ``` ... ``` fences
   const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fenceMatch && fenceMatch[1]) {
     cleaned = fenceMatch[1].trim();
@@ -52,8 +82,14 @@ export function parseContentPackJson(raw: string): ContentPackImport {
   const cleaned = stripJsonFences(raw);
   const parsed: unknown = JSON.parse(cleaned);
   const validated = ContentPackImportSchema.parse(parsed);
-  if (validated.scenarios.length === 0 && validated.cards.length === 0) {
-    throw new Error("Пакет має містити щонайменше 1 сценарій або 1 картку FSRS.");
+  if (
+    validated.scenarios.length === 0 &&
+    validated.cards.length === 0 &&
+    validated.listening_clips.length === 0
+  ) {
+    throw new Error(
+      "Пакет має містити щонайменше 1 сценарій, 1 картку FSRS або 1 аудіоуривок."
+    );
   }
   return validated;
 }
