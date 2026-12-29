@@ -12,6 +12,7 @@ import { bridgeRoutes } from "./routes/bridge";
 import { fluencyRoutes } from "./routes/fluency";
 import { listeningRoutes } from "./routes/listening";
 import { podcastRoutes } from "./routes/podcasts";
+import { stage3Routes } from "./routes/stage3";
 import { handleScheduledReminder, telegramRoutes } from "./routes/telegram";
 
 const app = new Hono<{ Bindings: AppEnv; Variables: AppVariables }>();
@@ -64,6 +65,7 @@ app.route("/api", bridgeRoutes);
 app.route("/api", fluencyRoutes);
 app.route("/api", listeningRoutes);
 app.route("/api", podcastRoutes);
+app.route("/api", stage3Routes);
 
 app.onError((err, c) => {
   console.error(

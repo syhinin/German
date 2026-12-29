@@ -361,3 +361,155 @@ export const ACCENT_TO_VOICE: Record<DachAccent, TtsVoice> = {
   "de-AT": "de-AT-IngridNeural",
   "de-CH": "de-CH-LeniNeural",
 };
+
+// ===== STAGE 3 TYPES =====
+
+export type InterleavingCategory =
+  | "connector"
+  | "kasus"
+  | "satzklammer"
+  | "passiv_ersatz"
+  | "nominalisierung"
+  | "konjunktiv";
+
+export interface InterleavingItem {
+  id: string;
+  phase: Phase;
+  category: InterleavingCategory;
+  prompt_uk: string;
+  source_sentence_de: string;
+  target_structure: string;
+  answer_de: string;
+  accepted_variants: string[];
+  contrast_note_uk: string;
+  attempts: number;
+  correct: number;
+  last_seen_at: string | null;
+  source: string;
+}
+
+export interface GermanNlpMetrics {
+  wordCount: number;
+  sentenceCount: number;
+  avgWordsPerSentence: number;
+  avgClauseLength: number;
+  nvvMatches: string[];
+  connectorMatches: string[];
+  modalPartikelnMatches: string[];
+  nominalisierungCount: number;
+  passivErsatzCount: number;
+  konjunktivCount: number;
+  b1OveruseCount: number;
+  lexicalDiversityTtr: number;
+}
+
+export interface ExtractedChunk {
+  phraseDe: string;
+  articleOrPattern: string;
+  translationUk: string;
+  contextSentence: string;
+  register: "standard" | "umgangssprache" | "bildungssprache";
+}
+
+export interface RegisterFlipResult {
+  submissionId: string;
+  informalScore: number;
+  formalScore: number;
+  informalFeedbackUk: string;
+  formalFeedbackUk: string;
+  violationsUk: string[];
+  idealInformalDe: string;
+  idealFormalDe: string;
+  chunks: ExtractedChunk[];
+  nlpInformal: GermanNlpMetrics;
+  nlpFormal: GermanNlpMetrics;
+}
+
+export interface WritingFeedback {
+  scorePct: number;
+  knockoutTriggered: boolean;
+  satzklammerCheckUk: string;
+  registerCheckUk: string;
+  corrections: { wrong: string; right: string; reasonUk: string }[];
+  upgrades: {
+    original: string;
+    improved: string;
+    phraseDe: string;
+    translationUk: string;
+    contextSentence: string;
+  }[];
+}
+
+export interface WritingSubmission {
+  id: string;
+  session_date: string;
+  phase: Phase;
+  kind: string;
+  prompt_title: string;
+  prompt_text: string;
+  submission_text: string;
+  secondary_text: string | null;
+  word_count: number;
+  nlp_metrics: GermanNlpMetrics;
+  feedback: WritingFeedback | RegisterFlipResult | Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ExamCriterionScore {
+  name: string;
+  score: number;
+  maxScore: number;
+  noteUk: string;
+}
+
+export interface ExamJudgeResult {
+  role: "strict_structural" | "pragmatic_communicative" | "arbitrator" | "deterministic";
+  totalPct: number;
+  criteria: ExamCriterionScore[];
+  summaryUk: string;
+}
+
+export interface ExamSimulation {
+  id: string;
+  exam_type: "goethe" | "telc";
+  module: "lesen" | "schreiben" | "sprechen";
+  task_title: string;
+  submission_text: string;
+  nlp_metrics: GermanNlpMetrics;
+  judge1: ExamJudgeResult;
+  judge2: ExamJudgeResult;
+  judge3: ExamJudgeResult | null;
+  score_low: number;
+  score_high: number;
+  pass_threshold: number;
+  ready_buffer_met: boolean;
+  created_at: string;
+}
+
+export interface ExamLesenGap {
+  gapNumber: number;
+  options: string[];
+  correctIndex: number;
+  explanationUk: string;
+}
+
+export interface ExamLesenTask {
+  id: string;
+  examType: "goethe" | "telc";
+  title: string;
+  introUk: string;
+  textWithGaps: string;
+  gaps: ExamLesenGap[];
+}
+
+export interface ExamPromptTask {
+  id: string;
+  examType: "goethe" | "telc";
+  module: "schreiben" | "sprechen";
+  title: string;
+  promptUk: string;
+  promptDe: string;
+  targetWords: number;
+  knockoutMinWords: number;
+  cuesDe: string[];
+}

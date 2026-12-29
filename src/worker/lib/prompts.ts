@@ -379,3 +379,152 @@ Respond strictly with valid JSON only:
   ]
 }`;
 }
+
+export function buildInterleavingSemanticCheckPrompt(
+  item: { prompt_uk: string; source_sentence_de: string; target_structure: string; answer_de: string },
+  userAnswer: string
+): string {
+  return `You are a concise DaF evaluator checking a quick interleaving transformation drill.
+
+TASK (UK): ${item.prompt_uk}
+SOURCE (DE): ${item.source_sentence_de}
+TARGET STRUCTURE: ${item.target_structure}
+MODEL ANSWER: ${item.answer_de}
+LEARNER ANSWER: ${userAnswer}
+
+Accept equivalent natural German phrasing if it correctly uses the target structure and is grammatically sound.
+Respond strictly with valid JSON only:
+{
+  "correct": true,
+  "noteUk": "1 short line in Ukrainian explaining why it is right or the exact contrast error"
+}`;
+}
+
+export function buildRegisterFlipPrompt(
+  phase: Phase,
+  situationUk: string,
+  informalDe: string,
+  formalDe: string,
+  nlpInformalSummary: string,
+  nlpFormalSummary: string
+): string {
+  return `You are an expert DaF pragmatics coach evaluating a "Register-Flip" exercise (${PHASE_META[phase].badge}).
+
+SITUATION: ${situationUk}
+
+1) INFORMAL VERSION (to a colleague — target: Umgangssprache + Modalpartikeln like doch/ja/halt/eigentlich/mal):
+"${informalDe}"
+NLP stats: ${nlpInformalSummary}
+
+2) FORMAL VERSION (to management/exam — target: Bildungssprache + NVV + Konjunktiv II; NO casual Modalpartikeln like halt/eigentlich/mal!):
+"${formalDe}"
+NLP stats: ${nlpFormalSummary}
+
+Evaluate register purity of BOTH versions (0-100 each), flag concrete register violations (e.g., casual "halt" in formal text or stiff "diesbezüglich" in informal chat), provide ideal model versions, and extract 2 reusable chunks.
+Respond strictly with valid JSON only:
+{
+  "informalScore": 78,
+  "formalScore": 82,
+  "informalFeedbackUk": "1-2 short sentences in Ukrainian",
+  "formalFeedbackUk": "1-2 short sentences in Ukrainian",
+  "violationsUk": ["specific violation if any"],
+  "idealInformalDe": "natural spoken colleague version with Modalpartikeln",
+  "idealFormalDe": "polished formal version with NVV / Konjunktiv II",
+  "chunks": [
+    {
+      "phraseDe": "reusable German chunk",
+      "articleOrPattern": "pattern/case",
+      "translationUk": "Ukrainian translation",
+      "contextSentence": "example sentence",
+      "register": "bildungssprache"
+    }
+  ]
+}`;
+}
+
+export function buildWritingReviewPrompt(
+  phase: Phase,
+  kind: string,
+  promptText: string,
+  submissionText: string,
+  targetWords: number,
+  knockoutMinWords: number,
+  wordCount: number,
+  nlpSummary: string
+): string {
+  return `You are an exact DaF writing examiner applying Dual-Mode Syntax Feedback (strict written rechte Satzklammer + formal register control).
+
+LEVEL: ${PHASE_META[phase].badge}
+FORMAT: ${kind} (target ~${targetWords} words; knockout minimum: ${knockoutMinWords} words; actual: ${wordCount} words)
+PROMPT: ${promptText}
+DETERMINISTIC NLP SIGNALS: ${nlpSummary}
+
+LEARNER TEXT:
+${submissionText}
+
+Respond strictly with valid JSON only:
+{
+  "scorePct": 72,
+  "knockoutTriggered": ${wordCount < knockoutMinWords ? "true" : "false"},
+  "satzklammerCheckUk": "1-2 sentences in Ukrainian strictly checking written rechte Satzklammer closure",
+  "registerCheckUk": "1-2 sentences in Ukrainian checking register purity, NVV, connectors, and any casual Modalpartikeln leak",
+  "corrections": [
+    { "wrong": "short excerpt", "right": "corrected excerpt", "reasonUk": "short reason" }
+  ],
+  "upgrades": [
+    {
+      "original": "simple B1 phrase from learner text",
+      "improved": "stronger ${PHASE_META[phase].targetLabel} phrasing",
+      "phraseDe": "reusable chunk",
+      "translationUk": "Ukrainian meaning",
+      "contextSentence": "example sentence"
+    }
+  ]
+}`;
+}
+
+export function buildExamJudgePrompt(
+  judgeRole: "strict_structural" | "pragmatic_communicative" | "arbitrator",
+  examType: "goethe" | "telc",
+  module: "schreiben" | "sprechen",
+  taskPrompt: string,
+  submissionText: string,
+  nlpSummary: string,
+  priorScoresSummary?: string
+): string {
+  const roleDesc =
+    judgeRole === "strict_structural"
+      ? "Judge 1 (Strict Structural Examiner — focus heavily on grammar, Satzklammer, cases, NVV precision, and discrete rubric caps; avoid leniency bias)."
+      : judgeRole === "pragmatic_communicative"
+      ? "Judge 2 (Communicative & Cohesion Examiner — focus on task fulfillment, discourse flow, argument depth, and register appropriateness)."
+      : `Judge 3 (Senior Arbitrator — prior judges diverged >15%: ${priorScoresSummary ?? ""}; resolve conservatively and strictly per official C1 descriptors).`;
+
+  const rubricSpec =
+    examType === "goethe"
+      ? `GOETHE-ZERTIFIKAT C1 (2024) DISCRETE BANDS: each of the 4 criteria MUST use ONLY 0, 25, 50, 75, or 100.
+Criteria names: "Erfüllung", "Kohärenz", "Wortschatz", "Strukturen". maxScore: 100.
+totalPct = rounded average of the 4 criteria.`
+      : `TELC DEUTSCH C1 DISCRETE BANDS: each of the 4 criteria MUST use ONLY 0 (D), 4 (C), 8 (B), or 12 (A).
+Criteria names: "Aufgabengerechtheit", "Korrektheit", "Repertoire", "Kohärenz". maxScore: 12.
+totalPct = Math.round((sum / 48) * 100).`;
+
+  return `You are a certified ${examType.toUpperCase()} C1 examiner acting as: ${roleDesc}
+MODULE: ${module}
+TASK: ${taskPrompt}
+DETERMINISTIC NLP SIGNALS (CTAP-style): ${nlpSummary}
+
+CANDIDATE RESPONSE:
+${submissionText}
+
+${rubricSpec}
+
+CALIBRATION NOTE: Be realistic and NEVER inflate B1/B2 texts into C1 pass scores. Write notes/summary in Ukrainian.
+Respond strictly with valid JSON only:
+{
+  "totalPct": 63,
+  "criteria": [
+    { "name": "...", "score": 75, "maxScore": 100, "noteUk": "1 short line" }
+  ],
+  "summaryUk": "2 concise sentences justifying this score"
+}`;
+}

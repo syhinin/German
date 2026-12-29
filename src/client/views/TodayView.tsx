@@ -6,6 +6,7 @@ import {
   Circle,
   Clock,
   Flame,
+  GraduationCap,
   Headphones,
   MessageSquare,
   Mic,
@@ -31,6 +32,7 @@ interface TodayViewProps {
   onOpenStudio: () => void;
   onOpenMonologue: () => void;
   onOpenListening: () => void;
+  onOpenPractice: () => void;
   starting: boolean;
 }
 
@@ -42,6 +44,7 @@ export function TodayView({
   onOpenStudio,
   onOpenMonologue,
   onOpenListening,
+  onOpenPractice,
   starting,
 }: TodayViewProps) {
   const { profile, scenario, phaseScenarios, session } = data;
@@ -381,6 +384,27 @@ export function TodayView({
             <div className="text-sm font-bold">D-A-CH + Shadowing</div>
             <div className="text-secondary mt-0.5 text-xs">
               Single-Pass, редукції та подкаст у дорогу (i+1)
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenPractice}
+          className="card flex items-start gap-3 p-4 text-left transition hover:opacity-95 sm:col-span-2"
+        >
+          <div
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+            style={{ backgroundColor: "var(--warning-bg)", color: "var(--warning-text)" }}
+          >
+            <GraduationCap className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="text-sm font-bold">
+              Інтерлівінг · Register-Flip · Письмо · Іспит Goethe/telc C1
+            </div>
+            <div className="text-secondary mt-0.5 text-xs">
+              Перемішані вправи, перемикання регістрів, контроль Satzklammer і подвійний LLM-суддя
             </div>
           </div>
         </button>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   CalendarCheck,
+  GraduationCap,
   Headphones,
   KeyRound,
   Mic,
@@ -24,6 +25,7 @@ import { RadarView } from "./views/RadarView";
 import { StudioView } from "./views/StudioView";
 import { MonologueView } from "./views/MonologueView";
 import { ListeningView } from "./views/ListeningView";
+import { PracticeC1View } from "./views/PracticeC1View";
 import type {
   Scenario,
   SplitPart,
@@ -36,6 +38,7 @@ type NavRoute =
   | "today"
   | "monologue"
   | "listening"
+  | "practice"
   | "fsrs"
   | "radar"
   | "studio"
@@ -193,8 +196,26 @@ export function App() {
           )}
           <button
             type="button"
+            onClick={() => setRoute("radar")}
+            className="flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition"
+            style={{
+              backgroundColor:
+                route === "radar" ? "var(--warning-bg)" : "var(--bg-card)",
+              color:
+                route === "radar" ? "var(--warning-text)" : "var(--text-primary)",
+              border: `1px solid ${
+                route === "radar" ? "var(--warning-border)" : "var(--border-strong)"
+              }`,
+            }}
+            title="Радар фосилізації"
+          >
+            <Radar className="h-3.5 w-3.5" style={{ color: "var(--warning-solid)" }} />
+            <span className="hidden sm:inline">Радар</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setRoute("studio")}
-            className="flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition"
+            className="flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition"
             style={{
               backgroundColor:
                 route === "studio" ? "var(--accent-soft)" : "var(--bg-card)",
@@ -204,6 +225,7 @@ export function App() {
                 route === "studio" ? "var(--accent-border)" : "var(--border-strong)"
               }`,
             }}
+            title="Контент-студія"
           >
             <Sparkles className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
             <span className="hidden sm:inline">Студія</span>
@@ -249,6 +271,11 @@ export function App() {
         <MonologueView profile={todayData.profile} />
       ) : route === "listening" ? (
         <ListeningView profile={todayData.profile} />
+      ) : route === "practice" ? (
+        <PracticeC1View
+          profile={todayData.profile}
+          onCardAdded={() => void loadToday()}
+        />
       ) : route === "fsrs" ? (
         <FsrsView
           profile={todayData.profile}
@@ -271,6 +298,7 @@ export function App() {
           onOpenStudio={() => setRoute("studio")}
           onOpenMonologue={() => setRoute("monologue")}
           onOpenListening={() => setRoute("listening")}
+          onOpenPractice={() => setRoute("practice")}
         />
       )}
 
@@ -305,17 +333,17 @@ export function App() {
             onClick={() => setRoute("listening")}
           />
           <NavButton
+            active={route === "practice"}
+            icon={<GraduationCap className="h-5 w-5" />}
+            label="C1 / Вправи"
+            onClick={() => setRoute("practice")}
+          />
+          <NavButton
             active={route === "fsrs"}
             icon={<Repeat className="h-5 w-5" />}
             label="FSRS"
             badge={todayData?.dueCount}
             onClick={() => setRoute("fsrs")}
-          />
-          <NavButton
-            active={route === "radar"}
-            icon={<Radar className="h-5 w-5" />}
-            label="Радар"
-            onClick={() => setRoute("radar")}
           />
         </div>
       </nav>

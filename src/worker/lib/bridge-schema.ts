@@ -58,12 +58,33 @@ export const ListeningClipImportSchema = z.object({
     .default([]),
 });
 
+export const InterleavingImportSchema = z.object({
+  category: z
+    .enum([
+      "connector",
+      "kasus",
+      "satzklammer",
+      "passiv_ersatz",
+      "nominalisierung",
+      "konjunktiv",
+    ])
+    .optional()
+    .default("connector"),
+  prompt_uk: z.string().min(4).max(260),
+  source_sentence_de: z.string().min(4).max(320),
+  target_structure: z.string().min(2).max(120),
+  answer_de: z.string().min(2).max(320),
+  accepted_variants: z.array(z.string().min(1).max(320)).max(6).optional().default([]),
+  contrast_note_uk: z.string().min(4).max(260),
+});
+
 export const ContentPackImportSchema = z.object({
   title: z.string().min(2).max(120).optional().default("Gemini Pro Content Pack"),
   phase: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional().default(0),
   scenarios: z.array(ScenarioImportSchema).max(20).optional().default([]),
   cards: z.array(CardImportSchema).max(60).optional().default([]),
   listening_clips: z.array(ListeningClipImportSchema).max(12).optional().default([]),
+  interleaving_items: z.array(InterleavingImportSchema).max(30).optional().default([]),
 });
 
 export type ContentPackImport = z.infer<typeof ContentPackImportSchema>;
@@ -85,10 +106,11 @@ export function parseContentPackJson(raw: string): ContentPackImport {
   if (
     validated.scenarios.length === 0 &&
     validated.cards.length === 0 &&
-    validated.listening_clips.length === 0
+    validated.listening_clips.length === 0 &&
+    validated.interleaving_items.length === 0
   ) {
     throw new Error(
-      "Пакет має містити щонайменше 1 сценарій, 1 картку FSRS або 1 аудіоуривок."
+      "Пакет має містити щонайменше 1 сценарій, картку FSRS, аудіоуривок або інтерлівінг-завдання."
     );
   }
   return validated;

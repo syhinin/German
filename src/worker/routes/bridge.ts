@@ -173,6 +173,29 @@ bridgeRoutes.post("/bridge/import", async (c) => {
     );
   }
 
+  for (const item of pack.interleaving_items) {
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO interleaving_items
+           (id, phase, category, prompt_uk, source_sentence_de, target_structure, answer_de, accepted_variants_json, contrast_note_uk, source, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'gemini_bridge', ?)`
+        )
+        .bind(
+          crypto.randomUUID(),
+          pack.phase,
+          item.category,
+          item.prompt_uk,
+          item.source_sentence_de,
+          item.target_structure,
+          item.answer_de,
+          JSON.stringify(item.accepted_variants),
+          item.contrast_note_uk,
+          nowIso
+        )
+    );
+  }
+
   statements.push(
     db
       .prepare(
@@ -202,6 +225,7 @@ bridgeRoutes.post("/bridge/import", async (c) => {
         scenarios_count: pack.scenarios.length,
         cards_count: insertedCards,
         listening_clips_count: pack.listening_clips.length,
+        interleaving_items_count: pack.interleaving_items.length,
         skipped_duplicate_cards: pack.cards.length - insertedCards,
         imported_at: nowIso,
       },

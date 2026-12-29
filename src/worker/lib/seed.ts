@@ -158,6 +158,19 @@ export async function ensureSeeded(db: D1Database): Promise<void> {
   } catch {
     // Table may not exist yet before 0002_stage2 migration runs
   }
+
+  // Stage 3 seed: ensure interleaving arena items exist even on already-seeded DBs
+  try {
+    const itemCount = await db
+      .prepare("SELECT COUNT(*) as cnt FROM interleaving_items")
+      .first<{ cnt: number }>();
+
+    if ((itemCount?.cnt ?? 0) === 0) {
+      await seedInterleavingItems(db, now);
+    }
+  } catch {
+    // Table may not exist yet before 0003_stage3 migration runs
+  }
 }
 
 async function seedListeningClips(db: D1Database, now: string): Promise<void> {
@@ -369,6 +382,235 @@ async function seedListeningClips(db: D1Database, now: string): Promise<void> {
         clip.transcript_reduced,
         JSON.stringify(clip.reductions),
         JSON.stringify(clip.questions),
+        now
+      )
+  );
+
+  await db.batch(statements);
+}
+
+async function seedInterleavingItems(db: D1Database, now: string): Promise<void> {
+  const items = [
+    // Phase 0 (A2 -> B1)
+    {
+      id: "il-p0-1",
+      phase: 0,
+      category: "satzklammer",
+      prompt_uk: "Виправ порядок слів у підрядному реченні з «weil»:",
+      source_sentence_de: "Ich bleibe heute zu Hause, weil ich bin sehr müde.",
+      target_structure: "weil → Verb ans Ende",
+      answer_de: "Ich bleibe heute zu Hause, weil ich sehr müde bin.",
+      variants: ["weil ich sehr müde bin"],
+      contrast_note_uk: "Після weil/dass/wenn/obwohl дієслово завжди йде в самий кінець клаузи.",
+    },
+    {
+      id: "il-p0-2",
+      phase: 0,
+      category: "kasus",
+      prompt_uk: "Постав правильний відмінок після «warten auf»:",
+      source_sentence_de: "Wir warten schon lange auf ___ (der Zug).",
+      target_structure: "warten auf + Akkusativ",
+      answer_de: "Wir warten schon lange auf den Zug.",
+      variants: ["auf den Zug", "den Zug"],
+      contrast_note_uk: "warten auf вимагає Akkusativ (auf den Zug), а не Dativ (dem).",
+    },
+    {
+      id: "il-p0-3",
+      phase: 0,
+      category: "connector",
+      prompt_uk: "Поєднай два речення через «obwohl» (незважаючи на те, що):",
+      source_sentence_de: "Es regnet stark. Wir gehen spazieren.",
+      target_structure: "obwohl (Nebensatz) + Inversion",
+      answer_de: "Obwohl es stark regnet, gehen wir spazieren.",
+      variants: ["Wir gehen spazieren, obwohl es stark regnet."],
+      contrast_note_uk: "obwohl виражає контраст і відправляє дієслово в кінець; далі — дієслово на позиції 1.",
+    },
+    {
+      id: "il-p0-4",
+      phase: 0,
+      category: "konjunktiv",
+      prompt_uk: "Перетвори прохання на ввічливий Konjunktiv II (könnte):",
+      source_sentence_de: "Können Sie mir das bitte kurz erklären?",
+      target_structure: "Höfliche Bitte mit könnte",
+      answer_de: "Könnten Sie mir das bitte kurz erklären?",
+      variants: ["Könntest du mir das bitte kurz erklären?"],
+      contrast_note_uk: "könnten звучить значно ввічливіше за пряме können у робочих проханнях.",
+    },
+    {
+      id: "il-p0-5",
+      phase: 0,
+      category: "passiv_ersatz",
+      prompt_uk: "Передай можливість без громіздкого пасиву (sich lassen):",
+      source_sentence_de: "Das Problem kann leicht gelöst werden.",
+      target_structure: "sich lassen + Infinitiv",
+      answer_de: "Das Problem lässt sich leicht lösen.",
+      variants: ["Das Problem lässt sich einfach lösen."],
+      contrast_note_uk: "«kann … gelöst werden» природно замінюється на «lässt sich … lösen».",
+    },
+    {
+      id: "il-p0-6",
+      phase: 0,
+      category: "nominalisierung",
+      prompt_uk: "Стисни підрядне речення з «weil» у «wegen + Dat/Gen»:",
+      source_sentence_de: "Wir kommen später, weil der Verkehr stark ist.",
+      target_structure: "Nominalisierung mit wegen",
+      answer_de: "Wegen des starken Verkehrs kommen wir später.",
+      variants: ["Wegen dem starken Verkehr kommen wir später."],
+      contrast_note_uk: "weil + дієслово перетворюється на компактний іменник після wegen.",
+    },
+    // Phase 1 (B1 -> B2)
+    {
+      id: "il-p1-1",
+      phase: 1,
+      category: "connector",
+      prompt_uk: "Обери точніший конектор (підсилена причина замість «weil»):",
+      source_sentence_de: "Die Idee ist sinnvoll, ___ wir damit viel Zeit sparen.",
+      target_structure: "zumal (підсилена причина)",
+      answer_de: "Die Idee ist sinnvoll, zumal wir damit viel Zeit sparen.",
+      variants: ["zumal"],
+      contrast_note_uk: "zumal = «тим паче, що»; indem описує спосіб дії, а nicht причину.",
+    },
+    {
+      id: "il-p1-2",
+      phase: 1,
+      category: "passiv_ersatz",
+      prompt_uk: "Заміни модальний пасив через «sein + zu + Inf.»:",
+      source_sentence_de: "Dieser Fehler muss sofort korrigiert werden.",
+      target_structure: "sein + zu + Infinitiv",
+      answer_de: "Dieser Fehler ist sofort zu korrigieren.",
+      variants: ["ist sofort zu korrigieren"],
+      contrast_note_uk: "«muss gemacht werden» → «ist zu machen» (обов’язковість без werden).",
+    },
+    {
+      id: "il-p1-3",
+      phase: 1,
+      category: "kasus",
+      prompt_uk: "Виправ керування дієслова «sich verlassen» та артикль:",
+      source_sentence_de: "Ich verlasse mich auf meinem Team.",
+      target_structure: "sich verlassen auf + Akk",
+      answer_de: "Ich verlasse mich auf mein Team.",
+      variants: ["auf mein Team"],
+      contrast_note_uk: "sich verlassen auf вимагає Akkusativ (mein Team / den Plan), не Dativ.",
+    },
+    {
+      id: "il-p1-4",
+      phase: 1,
+      category: "satzklammer",
+      prompt_uk: "Закрий праву дієслівну рамку (rechte Satzklammer) для письма:",
+      source_sentence_de: "Ich habe gestern gesprochen lange mit der Kundin über den Vertrag.",
+      target_structure: "Volle Satzklammer (Perfekt)",
+      answer_de: "Ich habe gestern lange mit der Kundin über den Vertrag gesprochen.",
+      variants: ["Ich habe gestern mit der Kundin lange über den Vertrag gesprochen."],
+      contrast_note_uk: "На письмі Partizip II (gesprochen) має чітко закривати рамку в кінці речення.",
+    },
+    {
+      id: "il-p1-5",
+      phase: 1,
+      category: "konjunktiv",
+      prompt_uk: "Перефразуй чужу думку обережно через суб’єктивний «dürfte»:",
+      source_sentence_de: "Das Projekt wird wahrscheinlich nächste Woche fertig.",
+      target_structure: "dürfte (імовірне припущення)",
+      answer_de: "Das Projekt dürfte nächste Woche fertig werden.",
+      variants: ["Das Projekt dürfte nächste Woche fertig sein."],
+      contrast_note_uk: "dürfte передає дипломатичне припущення (~70–80% впевненості).",
+    },
+    {
+      id: "il-p1-6",
+      phase: 1,
+      category: "nominalisierung",
+      prompt_uk: "Заміни «machen» на точну Nomen-Verb-Verbindung:",
+      source_sentence_de: "Wir müssen morgen eine wichtige Entscheidung machen.",
+      target_structure: "eine Entscheidung treffen",
+      answer_de: "Wir müssen morgen eine wichtige Entscheidung treffen.",
+      variants: ["eine Entscheidung treffen"],
+      contrast_note_uk: "Рівень B2/C1 замінює універсальне machen точним treffen (Entscheidung).",
+    },
+    // Phase 2 (B2 -> C1)
+    {
+      id: "il-p2-1",
+      phase: 2,
+      category: "connector",
+      prompt_uk: "Встав точний конектор способу дії (indem vs zumal vs wohingegen):",
+      source_sentence_de: "Man senkt den Verbrauch, ___ man ältere Geräte ersetzt.",
+      target_structure: "indem (спосіб дії)",
+      answer_de: "Man senkt den Verbrauch, indem man ältere Geräte ersetzt.",
+      variants: ["indem"],
+      contrast_note_uk: "indem вказує, ЯКИМ способом досягається результат; zumal — додаткова причина.",
+    },
+    {
+      id: "il-p2-2",
+      phase: 2,
+      category: "nominalisierung",
+      prompt_uk: "Стисни у Partizipialattribut mit zu (C1):",
+      source_sentence_de: "Die Maßnahmen, die unbedingt ergriffen werden müssen, sind teuer.",
+      target_structure: "zu + Partizip I (Gerundivum)",
+      answer_de: "Die unbedingt zu ergreifenden Maßnahmen sind teuer.",
+      variants: ["die zu ergreifenden Maßnahmen"],
+      contrast_note_uk: "«die … werden müssen» → «die zu + Partizip I + іменник» (типовий C1-стиль).",
+    },
+    {
+      id: "il-p2-3",
+      phase: 2,
+      category: "konjunktiv",
+      prompt_uk: "Передай позицію експерта через Konjunktiv I:",
+      source_sentence_de: "Der Experte sagt: «KI verändert den Arbeitsmarkt grundlegend.»",
+      target_structure: "Konjunktiv I (indirekte Rede)",
+      answer_de: "Der Experte sagt, KI verändere den Arbeitsmarkt grundlegend.",
+      variants: ["Dem Experten zufolge verändere KI den Arbeitsmarkt grundlegend."],
+      contrast_note_uk: "У нейтральному реферуванні C1 використовуй Konjunktiv I (verändere, sei, habe).",
+    },
+    {
+      id: "il-p2-4",
+      phase: 2,
+      category: "passiv_ersatz",
+      prompt_uk: "Перепиши без werden через «sich lassen»:",
+      source_sentence_de: "Dieses Gesetz kann nicht ohne Weiteres geändert werden.",
+      target_structure: "sich lassen + Infinitiv",
+      answer_de: "Dieses Gesetz lässt sich nicht ohne Weiteres ändern.",
+      variants: ["Dieses Gesetz ist nicht ohne Weiteres zu ändern."],
+      contrast_note_uk: "Обидва варіанти (lässt sich / ist zu) природні для високого письмового регістру C1.",
+    },
+    {
+      id: "il-p2-5",
+      phase: 2,
+      category: "satzklammer",
+      prompt_uk: "Перевір позицію дієслова після «wohingegen» (протиставлення):",
+      source_sentence_de: "Städte wachsen rasant, wohingegen ländliche Regionen verlieren Einwohner.",
+      target_structure: "wohingegen → Verb ans Ende",
+      answer_de: "Städte wachsen rasant, wohingegen ländliche Regionen Einwohner verlieren.",
+      variants: ["wohingegen ländliche Regionen Einwohner verlieren"],
+      contrast_note_uk: "wohingegen — підрядний сполучник, тому дієслово (verlieren) стоїть у кінці.",
+    },
+    {
+      id: "il-p2-6",
+      phase: 2,
+      category: "kasus",
+      prompt_uk: "Утвори правильну форму після «angesichts» (Genitiv):",
+      source_sentence_de: "___ (die steigende Kosten) müssen wir sparen.",
+      target_structure: "angesichts + Genitiv",
+      answer_de: "Angesichts der steigenden Kosten müssen wir sparen.",
+      variants: ["Angesichts steigender Kosten müssen wir sparen."],
+      contrast_note_uk: "angesichts вимагає Genitiv (der steigenden Kosten), не Dativ.",
+    },
+  ];
+
+  const statements = items.map((item) =>
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO interleaving_items
+         (id, phase, category, prompt_uk, source_sentence_de, target_structure, answer_de, accepted_variants_json, contrast_note_uk, source, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'builtin', ?)`
+      )
+      .bind(
+        item.id,
+        item.phase,
+        item.category,
+        item.prompt_uk,
+        item.source_sentence_de,
+        item.target_structure,
+        item.answer_de,
+        JSON.stringify(item.variants),
+        item.contrast_note_uk,
         now
       )
   );

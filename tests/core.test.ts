@@ -6,6 +6,10 @@ import {
   analyzePcmSamples,
   countGermanSyllables,
 } from "../src/client/lib/vad-metrics";
+import {
+  analyzeGermanText,
+  interleaveByCategory,
+} from "../src/worker/lib/german-nlp";
 import type { FsrsCard } from "../src/shared/types";
 
 function makeCard(overrides: Partial<FsrsCard> = {}): FsrsCard {
@@ -255,5 +259,37 @@ describe("Client-side VAD fluency metrics", () => {
     expect(metrics.avgPauseMs).toBeGreaterThanOrEqual(280);
     expect(metrics.articulationRateSpm).toBeGreaterThan(metrics.speechRateSpm);
     expect(metrics.meanLengthRun).toBeGreaterThan(1);
+  });
+});
+
+describe("Stage 3 German NLP & Interleaving", () => {
+  it("detects NVV, C1 connectors, Modalpartikeln, Nominalisierung, and Passiv-Ersatz", () => {
+    const sample =
+      "Es lässt sich kaum leugnen, dass wir diesem Problem Rechnung tragen müssen, zumal die Umsetzung eine wichtige Entscheidung erfordert. Das ist doch eigentlich klar, oder?";
+    const nlp = analyzeGermanText(sample);
+
+    expect(nlp.wordCount).toBeGreaterThan(20);
+    expect(nlp.nvvMatches).toContain("Rechnung tragen");
+    expect(nlp.connectorMatches).toContain("zumal");
+    expect(nlp.modalPartikelnMatches).toContain("doch");
+    expect(nlp.modalPartikelnMatches).toContain("eigentlich");
+    expect(nlp.nominalisierungCount).toBeGreaterThanOrEqual(2);
+    expect(nlp.passivErsatzCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it("interleaves items so adjacent categories differ", () => {
+    const raw = [
+      { id: "1", category: "a" },
+      { id: "2", category: "a" },
+      { id: "3", category: "a" },
+      { id: "4", category: "b" },
+      { id: "5", category: "b" },
+      { id: "6", category: "c" },
+    ];
+    const mixed = interleaveByCategory(raw);
+    expect(mixed).toHaveLength(6);
+    for (let i = 1; i < mixed.length; i++) {
+      expect(mixed[i].category).not.toBe(mixed[i - 1].category);
+    }
   });
 });
