@@ -4,10 +4,10 @@ import {
   GraduationCap,
   Headphones,
   KeyRound,
+  Layers,
   Mic,
   Moon,
   Radar,
-  Repeat,
   Sparkles,
   Sun,
 } from "lucide-react";
@@ -392,8 +392,8 @@ export function App() {
           />
           <NavButton
             active={route === "fsrs"}
-            icon={<Repeat className="h-5 w-5" />}
-            label="FSRS"
+            icon={<Layers className="h-5 w-5" />}
+            label="Картки"
             badge={todayData?.dueCount}
             onClick={() => setRoute("fsrs")}
           />

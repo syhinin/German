@@ -746,7 +746,7 @@ export function PracticeC1View({ profile, onCardAdded }: PracticeC1ViewProps) {
                         onClick={() => void saveChunkToFsrs(ch)}
                         className={savedChunks[ch.phraseDe] ? "badge-success rounded-lg px-2.5 py-1 text-xs font-semibold" : "btn-primary px-2.5 py-1 text-xs"}
                       >
-                        {savedChunks[ch.phraseDe] ? "У FSRS ✓" : "+ В FSRS"}
+                        {savedChunks[ch.phraseDe] ? "У картках ✓" : "+ У картки"}
                       </button>
                     </div>
                   ))}
@@ -888,7 +888,7 @@ export function PracticeC1View({ profile, onCardAdded }: PracticeC1ViewProps) {
                                   : "btn-primary px-2.5 py-1 text-xs"
                               }
                             >
-                              {savedChunks[up.phraseDe] ? "У FSRS ✓" : "+ В FSRS"}
+                              {savedChunks[up.phraseDe] ? "У картках ✓" : "+ У картки"}
                             </button>
                           </div>
                         ))}

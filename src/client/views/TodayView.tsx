@@ -67,7 +67,7 @@ export function TodayView({
   const blocks = [
     {
       id: "fsrs",
-      title: "Голосовий FSRS-розігрів",
+      title: "Картки вголос",
       meta: `${isSplit ? morningMin : "5"} хв · ${data.dueCount} до повторення`,
       done: Boolean(session?.fsrs_done) || data.reviewedToday >= 5,
       action: onOpenFsrs,
@@ -94,7 +94,7 @@ export function TodayView({
     {
       id: "upgrade",
       title: `Upgrade Engine (→ ${phaseInfo.targetLabel})`,
-      meta: "Твоя фраза → живий та формальний варіант → FSRS",
+      meta: "Твоя фраза → живий та формальний варіант → Картки",
       done: Boolean(session?.upgrade_done),
       action: () =>
         onStartSession(activeScenario?.id, isSplit ? "evening" : "full"),
@@ -294,7 +294,7 @@ export function TodayView({
             className="btn-secondary flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold"
           >
             <Repeat className="h-4 w-4" style={{ color: "var(--accent)" }} />
-            FSRS ({data.dueCount})
+            Картки ({data.dueCount})
           </button>
         </div>
       </section>

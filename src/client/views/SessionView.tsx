@@ -616,7 +616,7 @@ export function SessionView({
                 onClick={() => setTab("upgrade")}
                 className="btn-primary w-full py-2.5 text-sm"
               >
-                Перейти до Upgrade → FSRS
+                Перейти до Upgrade → Картки
               </button>
             </>
           )}
@@ -709,7 +709,7 @@ export function SessionView({
                       style={{ borderTop: "1px solid var(--border-subtle)" }}
                     >
                       <div className="text-muted text-[11px] font-semibold uppercase">
-                        Зберегти чанки у FSRS (перше повторення — після сну)
+                        Зберегти фрази у картки (перше повторення — після сну)
                       </div>
                       {up.chunks.map((ch, idx) => {
                         const isSaved = Boolean(ch.savedCardId);
@@ -739,10 +739,10 @@ export function SessionView({
                               }`}
                             >
                               {isSaved
-                                ? "У FSRS ✓"
+                                ? "У картках ✓"
                                 : isSaving
                                 ? "Зберігаю..."
-                                : "+ В FSRS"}
+                                : "+ У картки"}
                             </button>
                           </div>
                         );
