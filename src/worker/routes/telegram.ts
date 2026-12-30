@@ -9,6 +9,7 @@ import {
   getUserProfile,
 } from "../lib/db-helpers";
 import { ensureSeeded, seedNewMember } from "../lib/seed";
+import { getEndOfMonthInfo } from "../lib/monthly";
 
 export const telegramRoutes = new Hono<{
   Bindings: AppEnv;
@@ -353,6 +354,7 @@ export async function handleScheduledReminder(
 
   const todayDate = getIsoDateUtc();
   const isMorning = cron.includes(" 7 ") || cron.startsWith("0 7");
+  const eom = getEndOfMonthInfo();
 
   for (const profile of profiles) {
     if (!profile.telegram_chat_id) continue;
@@ -371,13 +373,26 @@ export async function handleScheduledReminder(
         env.APP_PUBLIC_URL
       );
     } else {
-      if (session?.dialogue_done) continue;
+      let monthlyNudge = "";
+      if (eom.daysLeftInMonth <= 1) {
+        const mr = await env.DB.prepare(
+          "SELECT status FROM monthly_reviews WHERE user_id = ? AND month_key = ?"
+        )
+          .bind(profile.id, eom.currentMonthKey)
+          .first<{ status: string }>();
+        if (mr?.status !== "completed") {
+          monthlyNudge =
+            `\n\n📅 Кінець місяця! Можеш замінити сьогоднішню сесію на <b>15-хвилинний місячний чекпоінт</b> у розділі «Радар → Місячний підсумок».`;
+        }
+      }
+
+      if (session?.dialogue_done && !monthlyNudge) continue;
       await sendTelegramMessage(
         env.TELEGRAM_BOT_TOKEN,
         profile.telegram_chat_id,
         `Вечірня сесія (${profile.session_mode === "30" ? "30" : profile.session_mode.split("+")[0]} хв): ` +
           `живий діалог + 3 самовиправлення + Upgrade перед сном.\n` +
-          `Після сну нові чанки закріпляться вдвічі краще!`,
+          `Після сну нові чанки закріпляться вдвічі краще!${monthlyNudge}`,
         env.APP_PUBLIC_URL
       );
     }

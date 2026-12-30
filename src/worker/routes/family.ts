@@ -221,6 +221,7 @@ familyRoutes.delete("/family/members/:id", async (c) => {
     db.prepare("DELETE FROM daily_podcasts WHERE user_id = ?").bind(memberId),
     db.prepare("DELETE FROM writing_submissions WHERE user_id = ?").bind(memberId),
     db.prepare("DELETE FROM exam_simulations WHERE user_id = ?").bind(memberId),
+    db.prepare("DELETE FROM monthly_reviews WHERE user_id = ?").bind(memberId),
     db.prepare("DELETE FROM user_profile WHERE id = ? AND role != 'owner'").bind(memberId),
   ]);
 

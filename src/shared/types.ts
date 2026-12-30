@@ -567,3 +567,130 @@ export interface ExamPromptTask {
   knockoutMinWords: number;
   cuesDe: string[];
 }
+
+export interface MonthlyHardCard {
+  id: string;
+  phrase_de: string;
+  translation_uk: string;
+  article_or_pattern: string;
+  context_sentence: string;
+  lapses: number;
+  reps: number;
+  stability: number;
+}
+
+export interface MonthlyPatternStat {
+  id: string;
+  code: string;
+  title_uk: string;
+  title_de: string;
+  status: "active" | "watching" | "resolved";
+  occurrences_30d: number;
+  self_repairs_30d: number;
+  correct_uses_30d: number;
+  selfRepairRate: number | null;
+  resolveCandidate: boolean;
+}
+
+export interface MonthlyFluencyDelta {
+  recordingsCount: number;
+  speechRateStart: number | null;
+  speechRateEnd: number | null;
+  speechRateDelta: number | null;
+  pauseDelta: number | null;
+}
+
+export interface MonthlyStatsSummary {
+  monthKey: string;
+  monthLabelUk: string;
+  daysInMonth: number;
+  activeDays: number;
+  targetMonthlyDays: number;
+  rhythmPct: number;
+  completedSessions: number;
+  dialogueSessions: number;
+  cardsReviewed: number;
+  newCardsAdded: number;
+  stabilizedCards: number;
+  estimatedSpeakingMinutes: number;
+  writingCount: number;
+  podcastsCount: number;
+  examSimulationsCount: number;
+  avgExamPct: number | null;
+  totalErrors30d: number;
+  totalSelfRepairs30d: number;
+  overallSelfRepairRate: number | null;
+  fluency: MonthlyFluencyDelta;
+  hardestCards: MonthlyHardCard[];
+  patternStats: MonthlyPatternStat[];
+}
+
+export interface MonthlyDrillItem {
+  id: string;
+  sourceType: "card" | "repair";
+  promptUk: string;
+  hint: string;
+  targetDe: string;
+  contextDe: string;
+  userAttempt?: string;
+  passed?: boolean;
+  feedbackUk?: string;
+}
+
+export interface MonthlyProductionPrompt {
+  titleUk: string;
+  situationUk: string;
+  situationDe: string;
+  targetChunks: string[];
+  focusPatternHintUk: string;
+}
+
+export interface MonthlyVerdict {
+  summaryUk: string;
+  strengthsUk: string[];
+  nextMonthFocusUk: string[];
+  chunksUsed: string[];
+  chunksMissed: string[];
+  phaseRecommendation: "stay" | "consider_next" | "ready_next";
+  phaseNoteUk: string;
+  productionScorePct: number;
+}
+
+export interface MonthlyReviewRecord {
+  id: string;
+  month_key: string;
+  phase: Phase;
+  stats: MonthlyStatsSummary;
+  drill_items: MonthlyDrillItem[];
+  production_prompt: MonthlyProductionPrompt | null;
+  production_response: string;
+  verdict: MonthlyVerdict | null;
+  drill_score_pct: number | null;
+  production_score_pct: number | null;
+  overall_score_pct: number | null;
+  status: "not_started" | "in_progress" | "completed";
+  sent_to_telegram: boolean;
+  started_at: string | null;
+  completed_at: string | null;
+  updated_at: string;
+}
+
+export interface MonthlyArchiveItem {
+  month_key: string;
+  month_label_uk: string;
+  phase: Phase;
+  status: "not_started" | "in_progress" | "completed";
+  active_days: number;
+  overall_score_pct: number | null;
+  completed_at: string | null;
+}
+
+export interface MonthlyOverviewPayload {
+  currentMonthKey: string;
+  selectedMonthKey: string;
+  daysLeftInMonth: number;
+  isEndOfMonthWindow: boolean;
+  stats: MonthlyStatsSummary;
+  review: MonthlyReviewRecord | null;
+  archive: MonthlyArchiveItem[];
+}

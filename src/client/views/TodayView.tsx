@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   ArrowRight,
+  Calendar,
   Check,
   CheckCircle2,
   Circle,
@@ -29,6 +30,7 @@ interface TodayViewProps {
   ) => void;
   onOpenFsrs: () => void;
   onOpenRadar: () => void;
+  onOpenMonthly: () => void;
   onOpenStudio: () => void;
   onOpenMonologue: () => void;
   onOpenListening: () => void;
@@ -41,6 +43,7 @@ export function TodayView({
   onStartSession,
   onOpenFsrs,
   onOpenRadar,
+  onOpenMonthly,
   onOpenStudio,
   onOpenMonologue,
   onOpenListening,
@@ -391,7 +394,7 @@ export function TodayView({
         <button
           type="button"
           onClick={onOpenPractice}
-          className="card flex items-start gap-3 p-4 text-left transition hover:opacity-95 sm:col-span-2"
+          className="card flex items-start gap-3 p-4 text-left transition hover:opacity-95"
         >
           <div
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
@@ -406,6 +409,25 @@ export function TodayView({
             </div>
             <div className="text-secondary mt-0.5 text-xs">
               Перемішані вправи, перемикання регістрів, контроль Satzklammer і подвійний LLM-суддя
+            </div>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenMonthly}
+          className="card flex items-start gap-3 p-4 text-left transition hover:opacity-95"
+        >
+          <div
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+            style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-text)" }}
+          >
+            <Calendar className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="text-sm font-bold">Місячний підсумок і чекпоінт</div>
+            <div className="text-secondary mt-0.5 text-xs">
+              Дзеркало прогресу за місяць + 15-хвилинне закріплення найскладніших фраз
             </div>
           </div>
         </button>

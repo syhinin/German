@@ -537,3 +537,71 @@ Respond strictly with valid JSON only:
   "summaryUk": "2 concise sentences justifying this score"
 }`;
 }
+
+export function buildMonthlyProductionPrompt(
+  phase: Phase,
+  targetChunks: string[],
+  topPattern: { title_uk: string; title_de: string; example_right: string } | null
+): string {
+  const phaseInfo = PHASE_META[phase];
+  const chunksText = targetChunks.map((c) => `- ${c}`).join("\n");
+  const patternLine = topPattern
+    ? `${topPattern.title_uk} (${topPattern.title_de}) — e.g. "${topPattern.example_right}"`
+    : "Satzklammer and verb governance";
+
+  return `You are a DaF coach designing ONE concise 8-minute end-of-month integration task (${phaseInfo.badge}, target: ${phaseInfo.targetLabel}) to test real-world transfer of phrases studied this month.
+
+TARGET CHUNKS STUDIED THIS MONTH:
+${chunksText || "- Bescheid geben\n- eine Entscheidung treffen"}
+
+TOP ERROR PATTERN TO SUBTLY TEST:
+${patternLine}
+
+Design a realistic everyday/work scenario in Germany where the learner can naturally use at least 3-4 of those target chunks in 4-8 German sentences (spoken or written).
+Respond strictly with valid JSON only:
+{
+  "titleUk": "Коротка назва сценарію українською (max 70 chars)",
+  "situationUk": "Чітке завдання українською (2-3 речення)",
+  "situationDe": "Kurze Situationsbeschreibung auf Deutsch (1-2 Sätze)",
+  "focusPatternHintUk": "1 коротке речення українською, на яку помилку звернути увагу"
+}`;
+}
+
+export function buildMonthlyVerdictPrompt(opts: {
+  phase: Phase;
+  monthLabelUk: string;
+  drillScorePct: number;
+  responseText: string;
+  chunksUsed: string[];
+  chunksMissed: string[];
+  nlpSummary: string;
+  activePatternsSummary: string;
+}): string {
+  const phaseInfo = PHASE_META[opts.phase];
+  return `You are a supportive yet realistic DaF coach writing the end-of-month review verdict for ${opts.monthLabelUk} (${phaseInfo.badge}).
+
+STEP 1 DRILL SCORE (hardest 5 cards/errors): ${opts.drillScorePct}%
+STEP 2 LEARNER RESPONSE (German):
+"${opts.responseText}"
+
+CHUNKS USED: ${opts.chunksUsed.join(", ") || "none"}
+CHUNKS MISSED: ${opts.chunksMissed.join(", ") || "none"}
+NLP SIGNALS: ${opts.nlpSummary}
+ACTIVE RADAR PATTERNS: ${opts.activePatternsSummary || "none"}
+
+Score productionScorePct (0-100) honestly based on grammatical control, naturalness, and chunk integration.
+Choose phaseRecommendation:
+- "ready_next" ONLY if phase < 2 and both drill & production look solidly strong (>=80)
+- "consider_next" if phase < 2 and progress is promising (65-79)
+- "stay" otherwise.
+
+Respond strictly with valid JSON only (all text fields in Ukrainian):
+{
+  "summaryUk": "2 concise encouraging sentences summarizing the month's checkpoint",
+  "strengthsUk": ["strength 1", "strength 2"],
+  "nextMonthFocusUk": ["concrete focus 1", "concrete focus 2"],
+  "phaseRecommendation": "stay",
+  "phaseNoteUk": "1 sentence explaining whether to stay or advance",
+  "productionScorePct": 74
+}`;
+}

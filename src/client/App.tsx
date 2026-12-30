@@ -50,6 +50,7 @@ type NavRoute =
 
 export function App() {
   const [route, setRoute] = useState<NavRoute>("today");
+  const [radarInitialTab, setRadarInitialTab] = useState<"radar" | "monthly">("radar");
   const [theme, setTheme] = useState<AppTheme>(() => getInitialTheme());
   const [todayData, setTodayData] = useState<TodayPayload | null>(null);
   const [activeSession, setActiveSession] = useState<StudySession | null>(null);
@@ -252,7 +253,10 @@ export function App() {
           </button>
           <button
             type="button"
-            onClick={() => setRoute("radar")}
+            onClick={() => {
+              setRadarInitialTab("radar");
+              setRoute("radar");
+            }}
             className="flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold transition sm:gap-1.5"
             style={{
               backgroundColor:
@@ -352,7 +356,11 @@ export function App() {
           onStatsChanged={() => void loadToday()}
         />
       ) : route === "radar" ? (
-        <RadarView />
+        <RadarView
+          profile={todayData.profile}
+          initialTab={radarInitialTab}
+          onOpenStudio={() => setRoute("studio")}
+        />
       ) : route === "studio" ? (
         <StudioView
           profile={todayData.profile}
@@ -364,7 +372,14 @@ export function App() {
           starting={starting}
           onStartSession={(scId, split) => void handleStartSession(scId, split)}
           onOpenFsrs={() => setRoute("fsrs")}
-          onOpenRadar={() => setRoute("radar")}
+          onOpenRadar={() => {
+            setRadarInitialTab("radar");
+            setRoute("radar");
+          }}
+          onOpenMonthly={() => {
+            setRadarInitialTab("monthly");
+            setRoute("radar");
+          }}
           onOpenStudio={() => setRoute("studio")}
           onOpenMonologue={() => setRoute("monologue")}
           onOpenListening={() => setRoute("listening")}

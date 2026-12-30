@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { CalendarDays, CheckCircle2, Plus, Radar } from "lucide-react";
+import { Calendar, CalendarDays, CheckCircle2, Plus, Radar } from "lucide-react";
 import { apiFetch } from "../lib/api";
 import { hapticNotify } from "../lib/telegram";
-import type { FossilizationPattern } from "../../shared/types";
+import { SegmentedTabs } from "../components/SegmentedTabs";
+import { MonthlyReviewSection } from "./MonthlyReviewSection";
+import type { FossilizationPattern, UserProfile } from "../../shared/types";
 
 interface CalendarDay {
   date: string;
@@ -32,7 +34,18 @@ interface RadarPayload {
 
 const WEEKDAY_HEADERS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"];
 
-export function RadarView() {
+interface RadarViewProps {
+  profile: UserProfile;
+  initialTab?: "radar" | "monthly";
+  onOpenStudio?: () => void;
+}
+
+export function RadarView({
+  profile,
+  initialTab = "radar",
+  onOpenStudio,
+}: RadarViewProps) {
+  const [tab, setTab] = useState<"radar" | "monthly">(initialTab);
   const [data, setData] = useState<RadarPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showAdd, setShowAdd] = useState(false);
@@ -52,6 +65,10 @@ export function RadarView() {
       setError(err instanceof Error ? err.message : "Помилка завантаження радара.");
     }
   }, []);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   useEffect(() => {
     void load();
@@ -95,16 +112,48 @@ export function RadarView() {
     }
   };
 
+  const tabsBar = (
+    <SegmentedTabs
+      value={tab}
+      onChange={setTab}
+      options={[
+        {
+          value: "radar",
+          label: "Радар і ритм",
+          icon: <Radar className="h-3.5 w-3.5" />,
+        },
+        {
+          value: "monthly",
+          label: "Місячний підсумок",
+          icon: <Calendar className="h-3.5 w-3.5" />,
+        },
+      ]}
+    />
+  );
+
+  if (tab === "monthly") {
+    return (
+      <div className="space-y-4">
+        {tabsBar}
+        <MonthlyReviewSection profile={profile} onOpenStudio={onOpenStudio} />
+      </div>
+    );
+  }
+
   if (!data) {
     return (
-      <div className="card text-secondary p-6 text-center text-sm">
-        {error ?? "Завантажую Радар фосилізації..."}
+      <div className="space-y-4">
+        {tabsBar}
+        <div className="card text-secondary p-6 text-center text-sm">
+          {error ?? "Завантажую Радар фосилізації..."}
+        </div>
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
+      {tabsBar}
       {/* Summary KPIs */}
       <div className="grid grid-cols-3 gap-2.5">
         <div className="card p-3.5 text-center">
