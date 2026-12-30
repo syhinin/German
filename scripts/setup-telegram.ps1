@@ -18,8 +18,7 @@ function Set-WranglerSecret {
 }
 
 Write-Host "=== DeutschSprint: налаштування Telegram Bot + Mini App ===" -ForegroundColor Cyan
-Write-Host "1. Створи бота через @BotFather (/newbot) та скопіюй токен."
-Write-Host "2. Дізнайся свій числовий Telegram User ID (наприклад, через @userinfobot)."
+Write-Host "Встав токен від @BotFather — скрипт сам знайде твій Telegram User ID за повідомленням, яке ти вже надіслав боту."
 Write-Host ""
 
 $secureToken = Read-Host "Встав TELEGRAM_BOT_TOKEN (приховано)" -AsSecureString
@@ -34,7 +33,34 @@ if ([string]::IsNullOrWhiteSpace($botToken)) {
     throw "TELEGRAM_BOT_TOKEN не може бути порожнім."
 }
 
-$allowedUserId = (Read-Host "Встав свій числовий ALLOWED_TELEGRAM_USER_ID").Trim()
+# Auto-detect ALLOWED_TELEGRAM_USER_ID from getUpdates
+$detectedId = ""
+$detectedLabel = ""
+try {
+    $updates = Invoke-RestMethod -Method Get -Uri "https://api.telegram.org/bot$botToken/getUpdates"
+    if ($updates.ok -and $updates.result.Count -gt 0) {
+        $msgUpdates = @($updates.result | Where-Object { $_.message -and $_.message.from -and $_.message.from.id })
+        if ($msgUpdates.Count -gt 0) {
+            $latest = $msgUpdates[-1].message.from
+            $detectedId = [string]$latest.id
+            $detectedLabel = (@($latest.first_name, $latest.username) | Where-Object { $_ }) -join " / @"
+        }
+    }
+} catch {
+    Write-Host "Не вдалося автоматично отримати getUpdates (якщо webhook уже стоїть або токен невірний)." -ForegroundColor Yellow
+}
+
+if ($detectedId) {
+    Write-Host ""
+    Write-Host "Знайдено твій Telegram User ID: $detectedId ($detectedLabel)" -ForegroundColor Green
+    $override = (Read-Host "Натисни Enter, щоб підтвердити, або введи інший ID").Trim()
+    $allowedUserId = if ($override) { $override } else { $detectedId }
+} else {
+    Write-Host ""
+    Write-Host "Повідомлень боту ще не знайдено. Напиши будь-що своєму боту або введи ID вручну:" -ForegroundColor Yellow
+    $allowedUserId = (Read-Host "Встав свій числовий ALLOWED_TELEGRAM_USER_ID").Trim()
+}
+
 if ($allowedUserId -notmatch '^\d+$') {
     throw "ALLOWED_TELEGRAM_USER_ID має містити лише цифри."
 }
@@ -45,7 +71,7 @@ $bytes = New-Object byte[] 16
 $webhookSecret = ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLower()
 
 Write-Host ""
-Write-Host "Зберігаю секрети у Cloudflare Workers (без зайвого переносу рядка)..." -ForegroundColor Yellow
+Write-Host "Зберігаю секрети у Cloudflare Workers..." -ForegroundColor Yellow
 
 Set-WranglerSecret -Name "TELEGRAM_BOT_TOKEN" -Value $botToken
 Set-WranglerSecret -Name "ALLOWED_TELEGRAM_USER_ID" -Value $allowedUserId
@@ -63,6 +89,19 @@ if (-not $resp.ok) {
     throw "Помилка реєстрації webhook: $($resp | ConvertTo-Json -Compress)"
 }
 
+Write-Host "Налаштовую кнопку меню Mini App..." -ForegroundColor Yellow
+try {
+    Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$botToken/setChatMenuButton" -ContentType "application/json" -Body (@{
+        menu_button = @{
+            type = "web_app"
+            text = "DeutschSprint"
+            web_app = @{ url = $AppPublicUrl }
+        }
+    } | ConvertTo-Json -Depth 4) | Out-Null
+} catch {
+    Write-Host "Попередження: не вдалося оновити кнопку меню, але webhook уже працює." -ForegroundColor Yellow
+}
+
 Write-Host ""
-Write-Host "Готово! Telegram Bot підключено." -ForegroundColor Green
-Write-Host "Напиши /start своєму боту — він прив'яже chat_id і надішле кнопку Mini App."
+Write-Host "Готово! Telegram Bot + Mini App підключено." -ForegroundColor Green
+Write-Host "Тепер напиши /start своєму боту @DeLern_bot — він прив'яже chat_id і надішле кнопку запуску!"
