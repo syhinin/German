@@ -56,7 +56,7 @@ todayRoutes.get("/today", async (c) => {
 
   // Pick today's recommended scenario: exact day match, else least used in phase
   const targetDay = dayOfWeek === 7 ? 6 : dayOfWeek;
-  let scenario =
+  const scenario =
     (session?.scenario_id
       ? phaseScenarios.find((s) => s.id === session.scenario_id)
       : undefined) ??

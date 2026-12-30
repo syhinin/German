@@ -211,14 +211,15 @@ export function PracticeC1View({ profile, onCardAdded }: PracticeC1ViewProps) {
 
   // Countdown for Interleaving Arena — starts ONLY after user clicks "Старт"
   const currentIl = deck[0] ?? null;
+  const currentIlId = currentIl?.id ?? null;
   useEffect(() => {
-    if (tab !== "interleaving" || !ilStarted || !currentIl || ilFeedback) return;
+    if (tab !== "interleaving" || !ilStarted || !currentIlId || ilFeedback) return;
     setIlTimer(12);
     const id = setInterval(() => {
       setIlTimer((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(id);
-  }, [tab, ilStarted, currentIl?.id, ilFeedback]);
+  }, [tab, ilStarted, currentIlId, ilFeedback]);
 
   const saveChunkToFsrs = async (chunk: {
     phraseDe: string;

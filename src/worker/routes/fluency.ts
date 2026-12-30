@@ -404,7 +404,7 @@ fluencyRoutes.post("/fluency/compare", async (c) => {
     ),
   };
 
-  let aiComparison: TimeMachineComparison["aiComparison"] = null;
+  let aiComparison: TimeMachineComparison["aiComparison"];
   try {
     const prompt = buildTimeMachineComparePrompt(
       newer.topic_title,

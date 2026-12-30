@@ -50,7 +50,7 @@ interface RawInterleavingRow {
 }
 
 function mapInterleaving(row: RawInterleavingRow): InterleavingItem {
-  let variants: string[] = [];
+  let variants: string[];
   try {
     variants = JSON.parse(row.accepted_variants_json) as string[];
   } catch {

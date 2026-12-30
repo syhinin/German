@@ -68,12 +68,14 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
   const [creatingInvite, setCreatingInvite] = useState(false);
   const [copiedInviteCode, setCopiedInviteCode] = useState<string | null>(null);
   const [familyMsg, setFamilyMsg] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const loadFamily = useCallback(async () => {
     if (profile.role !== "owner") return;
     try {
       const data = await apiFetch<FamilyPayload>("/api/family");
       setFamily(data);
+      setNowMs(Date.now());
     } catch {
       // ignore if unauthorized or offline
     }
@@ -374,7 +376,7 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
                 Посилання-запрошення
               </div>
               {family.invites.map((inv) => {
-                const isExpired = new Date(inv.expires_at).getTime() <= Date.now();
+                const isExpired = new Date(inv.expires_at).getTime() <= nowMs;
                 const isUsed = inv.uses_count >= inv.max_uses;
                 const phaseLabel =
                   inv.initial_phase === 0

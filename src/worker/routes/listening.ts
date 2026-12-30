@@ -34,8 +34,8 @@ interface RawListeningRow {
 }
 
 function mapClip(row: RawListeningRow): ListeningClip {
-  let reductions: ListeningReduction[] = [];
-  let questions: ListeningQuestion[] = [];
+  let reductions: ListeningReduction[];
+  let questions: ListeningQuestion[];
   try {
     reductions = JSON.parse(row.reductions_json) as ListeningReduction[];
   } catch {

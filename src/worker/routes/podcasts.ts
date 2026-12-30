@@ -37,7 +37,7 @@ interface RawPodcastRow {
 }
 
 function mapPodcast(row: RawPodcastRow): DailyPodcast {
-  let chunks: { phraseDe: string; translationUk: string }[] = [];
+  let chunks: { phraseDe: string; translationUk: string }[];
   try {
     chunks = JSON.parse(row.featured_chunks_json) as {
       phraseDe: string;
