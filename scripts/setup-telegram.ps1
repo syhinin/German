@@ -2,6 +2,7 @@
 # Run this script locally in PowerShell so your bot token never enters chat logs.
 
 $ErrorActionPreference = "Stop"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $AppPublicUrl = "https://deutsch-sprint.hnypjgdb8b.workers.dev"
 
 function Set-WranglerSecret {
@@ -17,11 +18,27 @@ function Set-WranglerSecret {
     }
 }
 
+function Find-TelegramUser {
+    param([string]$Token)
+    $updates = Invoke-RestMethod -Method Get -Uri "https://api.telegram.org/bot$Token/getUpdates"
+    if (-not $updates.ok -or $updates.result.Count -eq 0) {
+        return $null
+    }
+    foreach ($u in ($updates.result | Sort-Object -Property update_id -Descending)) {
+        if ($u.message -and $u.message.from -and $u.message.from.id) {
+            return $u.message.from
+        }
+        if ($u.my_chat_member -and $u.my_chat_member.from -and $u.my_chat_member.from.id) {
+            return $u.my_chat_member.from
+        }
+    }
+    return $null
+}
+
 Write-Host "=== DeutschSprint: налаштування Telegram Bot + Mini App ===" -ForegroundColor Cyan
-Write-Host "Встав токен від @BotFather — скрипт сам знайде твій Telegram User ID за повідомленням, яке ти вже надіслав боту."
 Write-Host ""
 
-$secureToken = Read-Host "Встав TELEGRAM_BOT_TOKEN (приховано)" -AsSecureString
+$secureToken = Read-Host "Встав TELEGRAM_BOT_TOKEN від @BotFather (приховано)" -AsSecureString
 $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
 try {
     $botToken = [Runtime.InteropServices.Marshal]::PtrToStringAuto($bstr).Trim()
@@ -33,39 +50,68 @@ if ([string]::IsNullOrWhiteSpace($botToken)) {
     throw "TELEGRAM_BOT_TOKEN не може бути порожнім."
 }
 
-# Auto-detect ALLOWED_TELEGRAM_USER_ID from getUpdates
-$detectedId = ""
-$detectedLabel = ""
+# 1. Verify token via getMe
 try {
-    $updates = Invoke-RestMethod -Method Get -Uri "https://api.telegram.org/bot$botToken/getUpdates"
-    if ($updates.ok -and $updates.result.Count -gt 0) {
-        $msgUpdates = @($updates.result | Where-Object { $_.message -and $_.message.from -and $_.message.from.id })
-        if ($msgUpdates.Count -gt 0) {
-            $latest = $msgUpdates[-1].message.from
-            $detectedId = [string]$latest.id
-            $detectedLabel = (@($latest.first_name, $latest.username) | Where-Object { $_ }) -join " / @"
-        }
-    }
+    $me = Invoke-RestMethod -Method Get -Uri "https://api.telegram.org/bot$botToken/getMe"
+    if (-not $me.ok) { throw "Token rejected by Telegram" }
+    $botUsername = $me.result.username
+    Write-Host "Бот за токеном: @$botUsername" -ForegroundColor Green
 } catch {
-    Write-Host "Не вдалося автоматично отримати getUpdates (якщо webhook уже стоїть або токен невірний)." -ForegroundColor Yellow
+    throw "Токен невалідний або немає доступу до api.telegram.org. Перевір токен від @BotFather."
 }
 
-if ($detectedId) {
+# 2. Clear any stale webhook without dropping pending updates
+try {
+    Invoke-RestMethod -Method Get -Uri "https://api.telegram.org/bot$botToken/deleteWebhook?drop_pending_updates=false" | Out-Null
+} catch {
+    # ignore
+}
+
+# 3. Check existing updates or poll for up to 90 seconds
+$foundUser = $null
+try {
+    $foundUser = Find-TelegramUser -Token $botToken
+} catch {
+    Write-Host "Помилка getUpdates: $($_.Exception.Message)" -ForegroundColor Yellow
+}
+
+if (-not $foundUser) {
+    Write-Host ""
+    Write-Host "Відкрий @$botUsername У TELEGRAM (не тут у терміналі!) і надішли йому будь-яке слово, наприклад 'hi'." -ForegroundColor Yellow
+    Write-Host "Чекаю повідомлення (до 90 секунд)..." -ForegroundColor Cyan
+
+    for ($i = 0; $i -lt 45; $i++) {
+        Start-Sleep -Seconds 2
+        try {
+            $foundUser = Find-TelegramUser -Token $botToken
+            if ($foundUser) { break }
+        } catch {
+            # keep retrying briefly
+        }
+    }
+}
+
+if ($foundUser) {
+    $detectedId = [string]$foundUser.id
+    $labelParts = @($foundUser.first_name)
+    if ($foundUser.username) { $labelParts += "@$($foundUser.username)" }
+    $detectedLabel = $labelParts -join " "
+
     Write-Host ""
     Write-Host "Знайдено твій Telegram User ID: $detectedId ($detectedLabel)" -ForegroundColor Green
-    $override = (Read-Host "Натисни Enter, щоб підтвердити, або введи інший ID").Trim()
+    $override = (Read-Host "Натисни Enter, щоб підтвердити, або введи інший числовий ID").Trim()
     $allowedUserId = if ($override) { $override } else { $detectedId }
 } else {
     Write-Host ""
-    Write-Host "Повідомлень боту ще не знайдено. Напиши будь-що своєму боту або введи ID вручну:" -ForegroundColor Yellow
-    $allowedUserId = (Read-Host "Встав свій числовий ALLOWED_TELEGRAM_USER_ID").Trim()
+    Write-Host "За 90 секунд повідомлення не надійшло." -ForegroundColor Yellow
+    $allowedUserId = (Read-Host "Введи свій числовий ALLOWED_TELEGRAM_USER_ID (дізнатися через @userinfobot)").Trim()
 }
 
 if ($allowedUserId -notmatch '^\d+$') {
     throw "ALLOWED_TELEGRAM_USER_ID має містити лише цифри."
 }
 
-# Generate cryptographically strong 32-hex webhook secret
+# 4. Generate cryptographically strong 32-hex webhook secret
 $bytes = New-Object byte[] 16
 [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
 $webhookSecret = ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLower()
@@ -103,5 +149,5 @@ try {
 }
 
 Write-Host ""
-Write-Host "Готово! Telegram Bot + Mini App підключено." -ForegroundColor Green
-Write-Host "Тепер напиши /start своєму боту @DeLern_bot — він прив'яже chat_id і надішле кнопку запуску!"
+Write-Host "Готово! Telegram Bot @$botUsername + Mini App підключено." -ForegroundColor Green
+Write-Host "Тепер напиши /start у @$botUsername — він прив'яже chat_id і надішле кнопку запуску!"
