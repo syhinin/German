@@ -14,6 +14,7 @@ import {
   generateInviteCode,
   parseInviteCodeFromStart,
 } from "../src/worker/routes/telegram";
+import { estimateTimelineMonths } from "../src/client/lib/tutorial-data";
 import type { FsrsCard } from "../src/shared/types";
 
 function makeCard(overrides: Partial<FsrsCard> = {}): FsrsCard {
@@ -336,5 +337,24 @@ describe("Multi-user Telegram invites", () => {
     const res = await verifyTelegramInitData(initData, botToken, { nowSec });
     expect(res.valid).toBe(true);
     expect(res.userId).toBe("777888999");
+  });
+});
+
+describe("Interactive tutorial timeline estimator", () => {
+  it("rewards regularity and background i+1 audio with shorter timelines", () => {
+    const est6Audio = estimateTimelineMonths(6, true, 0);
+    const est6NoAudio = estimateTimelineMonths(6, false, 0);
+    const est4NoAudio = estimateTimelineMonths(4, false, 0);
+
+    expect(est6Audio.nextMilestoneLabel).toBe("B1");
+    expect(est6Audio.monthsToC1).toBeLessThan(est6NoAudio.monthsToC1);
+    expect(est6NoAudio.monthsToC1).toBeLessThan(est4NoAudio.monthsToC1);
+    expect(est6Audio.annualSpeakingHours).toBe(52);
+    expect(est4NoAudio.annualSpeakingHours).toBe(35);
+  });
+
+  it("adapts milestone label to current phase", () => {
+    expect(estimateTimelineMonths(6, true, 1).nextMilestoneLabel).toBe("B2");
+    expect(estimateTimelineMonths(6, true, 2).nextMilestoneLabel).toBe("C1");
   });
 });

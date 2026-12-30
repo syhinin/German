@@ -26,6 +26,8 @@ import { StudioView } from "./views/StudioView";
 import { MonologueView } from "./views/MonologueView";
 import { ListeningView } from "./views/ListeningView";
 import { PracticeC1View } from "./views/PracticeC1View";
+import { InteractiveTutorial } from "./components/InteractiveTutorial";
+import { getTutorialStorageKey } from "./lib/tutorial-data";
 import type {
   Scenario,
   SplitPart,
@@ -55,6 +57,8 @@ export function App() {
   const [needsAuth, setNeedsAuth] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [tutorialCheckedFor, setTutorialCheckedFor] = useState<string | null>(null);
 
   const loadToday = useCallback(async () => {
     setError(null);
@@ -77,6 +81,32 @@ export function App() {
     onUnauthorized(() => setNeedsAuth(true));
     void loadToday();
   }, [loadToday]);
+
+  useEffect(() => {
+    const profileId = todayData?.profile.id;
+    if (!profileId || tutorialCheckedFor === profileId) return;
+    setTutorialCheckedFor(profileId);
+    try {
+      const done = localStorage.getItem(getTutorialStorageKey(profileId));
+      if (!done) {
+        setShowTutorial(true);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [todayData?.profile.id, tutorialCheckedFor]);
+
+  const handleCloseTutorial = () => {
+    setShowTutorial(false);
+    const profileId = todayData?.profile.id;
+    if (profileId) {
+      try {
+        localStorage.setItem(getTutorialStorageKey(profileId), "1");
+      } catch {
+        // ignore storage errors
+      }
+    }
+  };
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -304,6 +334,15 @@ export function App() {
           onOpenMonologue={() => setRoute("monologue")}
           onOpenListening={() => setRoute("listening")}
           onOpenPractice={() => setRoute("practice")}
+          onOpenTutorial={() => setShowTutorial(true)}
+        />
+      )}
+
+      {showTutorial && todayData && (
+        <InteractiveTutorial
+          profile={todayData.profile}
+          onClose={handleCloseTutorial}
+          onOpenStudio={() => setRoute("studio")}
         />
       )}
 
