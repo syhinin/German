@@ -6,7 +6,9 @@ import {
   Clock,
   GraduationCap,
   Loader2,
+  Pause,
   PenTool,
+  Play,
   Repeat,
   Shuffle,
   Volume2,
@@ -83,12 +85,16 @@ function NlpStrip({ metrics }: { metrics: GermanNlpMetrics }) {
 }
 
 export function PracticeC1View({ profile, onCardAdded }: PracticeC1ViewProps) {
+  const targetLevel: "B1" | "B2" | "C1" =
+    profile.phase === 0 ? "B1" : profile.phase === 1 ? "B2" : "C1";
+
   const [tab, setTab] = useState<PracticeTab>("interleaving");
   const [error, setError] = useState<string | null>(null);
   const [savedChunks, setSavedChunks] = useState<Record<string, boolean>>({});
 
   // 1) Interleaving Arena
   const [deck, setDeck] = useState<InterleavingItem[]>([]);
+  const [ilStarted, setIlStarted] = useState(false);
   const [ilStats, setIlStats] = useState<{ totalAttempts: number; accuracyPct: number | null }>({
     totalAttempts: 0,
     accuracyPct: null,
@@ -165,7 +171,11 @@ export function PracticeC1View({ profile, onCardAdded }: PracticeC1ViewProps) {
       if (res.tasks.length > 0) {
         const pref =
           res.tasks.find((t) => t.phase === profile.phase) ?? res.tasks[0];
-        setWsTaskId((p) => p || pref.id);
+        setWsTaskId((prev) =>
+          res.tasks.some((t) => t.id === prev) ? prev : pref.id
+        );
+      } else {
+        setWsTaskId("");
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Помилка завантаження завдань письма.");
@@ -190,22 +200,25 @@ export function PracticeC1View({ profile, onCardAdded }: PracticeC1ViewProps) {
   }, []);
 
   useEffect(() => {
+    if (tab !== "interleaving") {
+      setIlStarted(false);
+    }
     if (tab === "interleaving") void loadInterleaving();
     if (tab === "register") void loadRegisterFlip();
     if (tab === "writing") void loadWriting();
     if (tab === "exam") void loadExam();
-  }, [tab, loadInterleaving, loadRegisterFlip, loadWriting, loadExam]);
+  }, [tab, profile.phase, loadInterleaving, loadRegisterFlip, loadWriting, loadExam]);
 
-  // Countdown for Interleaving Arena
+  // Countdown for Interleaving Arena — starts ONLY after user clicks "Старт"
   const currentIl = deck[0] ?? null;
   useEffect(() => {
-    if (tab !== "interleaving" || !currentIl || ilFeedback) return;
+    if (tab !== "interleaving" || !ilStarted || !currentIl || ilFeedback) return;
     setIlTimer(12);
     const id = setInterval(() => {
       setIlTimer((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(id);
-  }, [tab, currentIl?.id, ilFeedback]);
+  }, [tab, ilStarted, currentIl?.id, ilFeedback]);
 
   const saveChunkToFsrs = async (chunk: {
     phraseDe: string;
@@ -390,7 +403,7 @@ export function PracticeC1View({ profile, onCardAdded }: PracticeC1ViewProps) {
           { value: "interleaving", label: "Інтерлівінг", icon: <Shuffle className="h-3.5 w-3.5" /> },
           { value: "register", label: "Register-Flip", icon: <ArrowLeftRight className="h-3.5 w-3.5" /> },
           { value: "writing", label: "Письмо", icon: <PenTool className="h-3.5 w-3.5" /> },
-          { value: "exam", label: "Іспит C1", icon: <GraduationCap className="h-3.5 w-3.5" /> },
+          { value: "exam", label: `Іспит ${targetLevel}`, icon: <GraduationCap className="h-3.5 w-3.5" /> },
         ]}
       />
 
@@ -421,11 +434,57 @@ export function PracticeC1View({ profile, onCardAdded }: PracticeC1ViewProps) {
               <div className="text-base font-bold">Арену пройдено!</div>
               <button
                 type="button"
-                onClick={() => void loadInterleaving()}
+                onClick={() => {
+                  setIlStarted(false);
+                  void loadInterleaving();
+                }}
                 className="btn-primary px-4 py-2 text-xs"
               >
                 <Repeat className="mr-1 inline h-3.5 w-3.5" />
                 Запустити знову
+              </button>
+            </div>
+          ) : !ilStarted ? (
+            <div className="card space-y-4 p-6 text-center sm:p-8">
+              <div
+                className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl"
+                style={{
+                  backgroundColor: "var(--accent-soft)",
+                  color: "var(--accent-text)",
+                }}
+              >
+                <Shuffle className="h-6 w-6" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-lg font-bold">
+                  Інтерлівінг-арена ({targetLevel})
+                </h2>
+                <p className="text-secondary mx-auto max-w-md text-xs leading-relaxed">
+                  Перемішані завдання з граматики й порядку слів твого рівня. На
+                  кожну картку — <strong>12 секунд</strong> (таймер стартує лише
+                  після натискання кнопки нижче). При помилці картка повертається
+                  через 3 ходи.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+                <span className="badge-accent rounded-full px-3 py-1 font-semibold">
+                  У черзі: {deck.length}
+                </span>
+                <span className="card-subtle rounded-full px-3 py-1 font-semibold">
+                  Точність:{" "}
+                  {ilStats.accuracyPct !== null ? `${ilStats.accuracyPct}%` : "—"}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIlTimer(12);
+                  setIlStarted(true);
+                }}
+                className="btn-primary mx-auto inline-flex items-center gap-2 px-6 py-2.5 text-sm font-bold"
+              >
+                <Play className="h-4 w-4" />
+                Старт
               </button>
             </div>
           ) : (
@@ -434,17 +493,28 @@ export function PracticeC1View({ profile, onCardAdded }: PracticeC1ViewProps) {
                 <span className="badge-accent rounded-full px-3 py-1 text-xs font-semibold">
                   {CATEGORY_LABELS[currentIl.category] ?? currentIl.category}
                 </span>
-                <span
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums"
-                  style={{
-                    backgroundColor:
-                      ilTimer <= 3 ? "var(--danger-bg)" : "var(--bg-subtle)",
-                    color: ilTimer <= 3 ? "var(--danger-text)" : "var(--text-primary)",
-                  }}
-                >
-                  <Clock className="h-3.5 w-3.5" />
-                  {ilTimer} с
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setIlStarted(false)}
+                    className="btn-secondary inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                    title="Поставити на паузу"
+                  >
+                    <Pause className="h-3 w-3" />
+                    Пауза
+                  </button>
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums"
+                    style={{
+                      backgroundColor:
+                        ilTimer <= 3 ? "var(--danger-bg)" : "var(--bg-subtle)",
+                      color: ilTimer <= 3 ? "var(--danger-text)" : "var(--text-primary)",
+                    }}
+                  >
+                    <Clock className="h-3.5 w-3.5" />
+                    {ilTimer} с
+                  </span>
+                </div>
               </div>
 
               <div>
@@ -838,7 +908,7 @@ export function PracticeC1View({ profile, onCardAdded }: PracticeC1ViewProps) {
           {readyForRealExam && (
             <div className="badge-success flex items-center gap-2 rounded-2xl p-4 text-sm font-bold">
               <Award className="h-5 w-5" />
-              3 поспіль симуляції ≥72% — можна реєструватися на офіційний іспит C1!
+              3 поспіль симуляції ≥72% — можна реєструватися на офіційний іспит {targetLevel}!
             </div>
           )}
 
@@ -856,7 +926,7 @@ export function PracticeC1View({ profile, onCardAdded }: PracticeC1ViewProps) {
                   examType === "goethe" ? "badge-accent" : "badge-neutral"
                 }`}
               >
-                Goethe C1 (2024)
+                {targetLevel === "C1" ? "Goethe C1 (2024)" : `Goethe ${targetLevel}`}
               </button>
               <button
                 type="button"
@@ -870,7 +940,7 @@ export function PracticeC1View({ profile, onCardAdded }: PracticeC1ViewProps) {
                   examType === "telc" ? "badge-accent" : "badge-neutral"
                 }`}
               >
-                telc Deutsch C1
+                {`telc Deutsch ${targetLevel}`}
               </button>
             </div>
 

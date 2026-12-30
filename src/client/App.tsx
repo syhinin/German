@@ -183,26 +183,26 @@ export function App() {
               DeutschSprint
             </div>
             <div className="text-muted text-[11px] leading-tight">
-              A2 → C1 · 30 хв/день
+              A2 → C1<span className="hidden sm:inline"> · 30 хв/день</span>
             </div>
           </div>
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           {todayData?.profile.role === "member" && (
-            <span className="badge-success rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
+            <span className="badge-success hidden rounded-full px-2.5 py-0.5 text-[11px] font-semibold sm:inline-flex">
               {todayData.profile.display_name}
             </span>
           )}
           {isInsideTelegram() && todayData?.profile.role !== "member" && (
-            <span className="badge-accent rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
+            <span className="badge-accent hidden rounded-full px-2.5 py-0.5 text-[11px] font-semibold sm:inline-flex">
               Telegram
             </span>
           )}
           <button
             type="button"
             onClick={() => setRoute("radar")}
-            className="flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition"
+            className="flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold transition sm:gap-1.5"
             style={{
               backgroundColor:
                 route === "radar" ? "var(--warning-bg)" : "var(--bg-card)",
@@ -215,12 +215,12 @@ export function App() {
             title="Радар фосилізації"
           >
             <Radar className="h-3.5 w-3.5" style={{ color: "var(--warning-solid)" }} />
-            <span className="hidden sm:inline">Радар</span>
+            <span>Радар</span>
           </button>
           <button
             type="button"
             onClick={() => setRoute("studio")}
-            className="flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-semibold transition"
+            className="flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold transition sm:gap-1.5"
             style={{
               backgroundColor:
                 route === "studio" ? "var(--accent-soft)" : "var(--bg-card)",
@@ -230,10 +230,10 @@ export function App() {
                 route === "studio" ? "var(--accent-border)" : "var(--border-strong)"
               }`,
             }}
-            title="Контент-студія"
+            title="Контент-студія та запрошення"
           >
             <Sparkles className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
-            <span className="hidden sm:inline">Студія</span>
+            <span>Студія</span>
           </button>
           <button
             type="button"
@@ -340,7 +340,15 @@ export function App() {
           <NavButton
             active={route === "practice"}
             icon={<GraduationCap className="h-5 w-5" />}
-            label="C1 / Вправи"
+            label={
+              todayData?.profile.phase === 0
+                ? "Вправи B1"
+                : todayData?.profile.phase === 1
+                ? "Вправи B2"
+                : todayData?.profile.phase === 2
+                ? "Вправи C1"
+                : "Вправи"
+            }
             onClick={() => setRoute("practice")}
           />
           <NavButton

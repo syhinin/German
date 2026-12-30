@@ -380,16 +380,22 @@ function mapWritingRow(row: RawWritingRow): WritingSubmission {
 }
 
 stage3Routes.get("/writing/tasks", async (c) => {
+  const userId = c.get("userId");
+  const profile = await getUserProfile(c.env.DB, userId);
   const { results } = await c.env.DB.prepare(
     `SELECT * FROM writing_submissions
      WHERE user_id = ? AND kind != 'register_flip'
      ORDER BY created_at DESC LIMIT 12`
   )
-    .bind(c.get("userId"))
+    .bind(userId)
     .all<RawWritingRow>();
 
+  const tasks = WRITING_SPRINT_TASKS.filter((t) => t.phase <= profile.phase).sort(
+    (a, b) => (a.phase === profile.phase ? -1 : 1) - (b.phase === profile.phase ? -1 : 1)
+  );
+
   return c.json({
-    tasks: WRITING_SPRINT_TASKS,
+    tasks,
     recent: results.map(mapWritingRow),
   });
 });
@@ -558,19 +564,25 @@ function mapExamRow(row: RawExamRow): ExamSimulation {
 }
 
 stage3Routes.get("/exam/tasks", async (c) => {
+  const userId = c.get("userId");
+  const profile = await getUserProfile(c.env.DB, userId);
   const { results } = await c.env.DB.prepare(
     "SELECT * FROM exam_simulations WHERE user_id = ? ORDER BY created_at DESC LIMIT 20"
   )
-    .bind(c.get("userId"))
+    .bind(userId)
     .all<RawExamRow>();
   const history = results.map(mapExamRow);
   const last3 = history.slice(0, 3);
   const readyForRealExam =
     last3.length === 3 && last3.every((s) => s.ready_buffer_met);
 
+  const targetLevel: "B1" | "B2" | "C1" =
+    profile.phase === 0 ? "B1" : profile.phase === 1 ? "B2" : "C1";
+
   return c.json({
-    lesenTasks: EXAM_LESEN_TASKS,
-    promptTasks: EXAM_PROMPT_TASKS,
+    targetLevel,
+    lesenTasks: EXAM_LESEN_TASKS.filter((t) => t.phase === profile.phase),
+    promptTasks: EXAM_PROMPT_TASKS.filter((t) => t.phase === profile.phase),
     history,
     readyForRealExam,
   });
@@ -639,12 +651,14 @@ stage3Routes.post("/exam/simulate", async (c) => {
     });
 
     const pct = Math.round((correctCount / task.gaps.length) * 100);
+    const taskLevel: "B1" | "B2" | "C1" =
+      task.phase === 0 ? "B1" : task.phase === 1 ? "B2" : "C1";
     const detJudge: ExamJudgeResult = {
       role: "deterministic",
       totalPct: pct,
       criteria: [
         {
-          name: task.examType === "goethe" ? "Lesen T1" : "Sprachbausteine",
+          name: task.examType === "goethe" ? `Lesen (${taskLevel})` : `Sprachbausteine (${taskLevel})`,
           score: correctCount,
           maxScore: task.gaps.length,
           noteUk: `${correctCount} із ${task.gaps.length} правильних відповідей`,
@@ -652,10 +666,10 @@ stage3Routes.post("/exam/simulate", async (c) => {
       ],
       summaryUk:
         pct >= 72
-          ? "Сильний результат із запасом безпеки!"
+          ? `Сильний результат рівня ${taskLevel} із запасом безпеки!`
           : pct >= 60
-          ? "Межа проходження (60%). Потрібен запас ≥72%."
-          : "Потрібно ще закріпити NVV та конектори в Інтерлівінг-арені.",
+          ? `Межа проходження ${taskLevel} (60%). Потрібен запас ≥72%.`
+          : `Потрібно ще закріпити структури ${taskLevel} в Інтерлівінг-арені.`,
     };
 
     const emptyNlp = analyzeGermanText("");
@@ -698,6 +712,8 @@ stage3Routes.post("/exam/simulate", async (c) => {
 
   const nlp = analyzeGermanText(parsed.data.text);
   const nlpSummary = formatNlpSummary(nlp);
+  const targetLevel: "B1" | "B2" | "C1" =
+    task.phase === 0 ? "B1" : task.phase === 1 ? "B2" : "C1";
 
   try {
     const [res1, res2] = await Promise.all([
@@ -706,7 +722,7 @@ stage3Routes.post("/exam/simulate", async (c) => {
         [
           {
             role: "system",
-            content: "You are a strict certified C1 examiner. Return JSON only.",
+            content: `You are a strict certified ${targetLevel} examiner. Return JSON only.`,
           },
           {
             role: "user",
@@ -716,7 +732,9 @@ stage3Routes.post("/exam/simulate", async (c) => {
               task.module,
               task.promptDe,
               parsed.data.text,
-              nlpSummary
+              nlpSummary,
+              undefined,
+              targetLevel
             ),
           },
         ],
@@ -728,7 +746,7 @@ stage3Routes.post("/exam/simulate", async (c) => {
         [
           {
             role: "system",
-            content: "You are a pragmatic certified C1 examiner. Return JSON only.",
+            content: `You are a pragmatic certified ${targetLevel} examiner. Return JSON only.`,
           },
           {
             role: "user",
@@ -738,7 +756,9 @@ stage3Routes.post("/exam/simulate", async (c) => {
               task.module,
               task.promptDe,
               parsed.data.text,
-              nlpSummary
+              nlpSummary,
+              undefined,
+              targetLevel
             ),
           },
         ],
@@ -765,7 +785,7 @@ stage3Routes.post("/exam/simulate", async (c) => {
         [
           {
             role: "system",
-            content: "You are a senior C1 arbitration examiner. Return JSON only.",
+            content: `You are a senior ${targetLevel} arbitration examiner. Return JSON only.`,
           },
           {
             role: "user",
@@ -776,7 +796,8 @@ stage3Routes.post("/exam/simulate", async (c) => {
               task.promptDe,
               parsed.data.text,
               nlpSummary,
-              `Judge1=${judge1.totalPct}%, Judge2=${judge2.totalPct}%`
+              `Judge1=${judge1.totalPct}%, Judge2=${judge2.totalPct}%`,
+              targetLevel
             ),
           },
         ],

@@ -490,25 +490,33 @@ export function buildExamJudgePrompt(
   taskPrompt: string,
   submissionText: string,
   nlpSummary: string,
-  priorScoresSummary?: string
+  priorScoresSummary?: string,
+  targetLevel: "B1" | "B2" | "C1" = "C1"
 ): string {
   const roleDesc =
     judgeRole === "strict_structural"
-      ? "Judge 1 (Strict Structural Examiner — focus heavily on grammar, Satzklammer, cases, NVV precision, and discrete rubric caps; avoid leniency bias)."
+      ? "Judge 1 (Strict Structural Examiner — focus heavily on grammar, Satzklammer, cases, lexis precision, and discrete rubric caps; avoid leniency bias)."
       : judgeRole === "pragmatic_communicative"
       ? "Judge 2 (Communicative & Cohesion Examiner — focus on task fulfillment, discourse flow, argument depth, and register appropriateness)."
-      : `Judge 3 (Senior Arbitrator — prior judges diverged >15%: ${priorScoresSummary ?? ""}; resolve conservatively and strictly per official C1 descriptors).`;
+      : `Judge 3 (Senior Arbitrator — prior judges diverged >15%: ${priorScoresSummary ?? ""}; resolve conservatively and strictly per official ${targetLevel} descriptors).`;
 
   const rubricSpec =
     examType === "goethe"
-      ? `GOETHE-ZERTIFIKAT C1 (2024) DISCRETE BANDS: each of the 4 criteria MUST use ONLY 0, 25, 50, 75, or 100.
+      ? `GOETHE-ZERTIFIKAT ${targetLevel} DISCRETE BANDS: each of the 4 criteria MUST use ONLY 0, 25, 50, 75, or 100.
 Criteria names: "Erfüllung", "Kohärenz", "Wortschatz", "Strukturen". maxScore: 100.
 totalPct = rounded average of the 4 criteria.`
-      : `TELC DEUTSCH C1 DISCRETE BANDS: each of the 4 criteria MUST use ONLY 0 (D), 4 (C), 8 (B), or 12 (A).
+      : `TELC DEUTSCH ${targetLevel} DISCRETE BANDS: each of the 4 criteria MUST use ONLY 0 (D), 4 (C), 8 (B), or 12 (A).
 Criteria names: "Aufgabengerechtheit", "Korrektheit", "Repertoire", "Kohärenz". maxScore: 12.
 totalPct = Math.round((sum / 48) * 100).`;
 
-  return `You are a certified ${examType.toUpperCase()} C1 examiner acting as: ${roleDesc}
+  const calibrationNote =
+    targetLevel === "B1"
+      ? "CALIBRATION NOTE: Grade strictly against CEFR B1 descriptors (clear everyday communication, basic Nebensätze/Satzklammer, correct high-frequency prepositions). Do NOT penalize for missing C1 academic style."
+      : targetLevel === "B2"
+      ? "CALIBRATION NOTE: Grade strictly against CEFR B2 descriptors (structured arguments, varied connectors, good grammatical control, emerging NVV/Passiv-Ersatz). Do NOT expect C1 academic density."
+      : "CALIBRATION NOTE: Be realistic and NEVER inflate B1/B2 texts into C1 pass scores.";
+
+  return `You are a certified ${examType.toUpperCase()} ${targetLevel} examiner acting as: ${roleDesc}
 MODULE: ${module}
 TASK: ${taskPrompt}
 DETERMINISTIC NLP SIGNALS (CTAP-style): ${nlpSummary}
@@ -518,7 +526,7 @@ ${submissionText}
 
 ${rubricSpec}
 
-CALIBRATION NOTE: Be realistic and NEVER inflate B1/B2 texts into C1 pass scores. Write notes/summary in Ukrainian.
+${calibrationNote} Write notes/summary in Ukrainian.
 Respond strictly with valid JSON only:
 {
   "totalPct": 63,

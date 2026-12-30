@@ -527,6 +527,7 @@ export interface ExamLesenGap {
 
 export interface ExamLesenTask {
   id: string;
+  phase: Phase;
   examType: "goethe" | "telc";
   title: string;
   introUk: string;
@@ -536,6 +537,7 @@ export interface ExamLesenTask {
 
 export interface ExamPromptTask {
   id: string;
+  phase: Phase;
   examType: "goethe" | "telc";
   module: "schreiben" | "sprechen";
   title: string;
