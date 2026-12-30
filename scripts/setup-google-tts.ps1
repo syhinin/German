@@ -4,7 +4,7 @@ $ErrorActionPreference = "Stop"
 Write-Host "=== DeutschSprint: налаштування Google Cloud TTS (Chirp 3: HD) ===" -ForegroundColor Cyan
 Write-Host "1. У Google Cloud Console увімкни 'Cloud Text-to-Speech API'."
 Write-Host "2. Створи API-ключ, обмежений ВИКЛЮЧНО на Cloud Text-to-Speech API."
-Write-Host "3. Налаштуй Billing Budget Alert на $1.00 та Quotas (30-60 RPM)."
+Write-Host "3. Налаштуй Billing Budget Alert на `$1.00 та Quotas (30-60 RPM)."
 Write-Host ""
 
 $secureKey = Read-Host "Встав GOOGLE_TTS_API_KEY (приховано)" -AsSecureString
@@ -41,9 +41,16 @@ try {
 }
 
 Write-Host "Зберігаю секрет GOOGLE_TTS_API_KEY у Cloudflare Workers (без переносу рядка)..." -ForegroundColor Yellow
-node -e "const { spawnSync } = require('child_process'); const r = spawnSync('npx.cmd', ['wrangler', 'secret', 'put', 'GOOGLE_TTS_API_KEY'], { input: process.argv[1], stdio: ['pipe', 'inherit', 'inherit'] }); process.exit(r.status ?? 1);" $apiKey
-if ($LASTEXITCODE -ne 0) {
-    throw "Не вдалося записати секрет у Cloudflare Workers."
+$env:_DS_SECRET_NAME = "GOOGLE_TTS_API_KEY"
+$env:_DS_SECRET_VAL = $apiKey
+try {
+    node -e "const { spawnSync } = require('child_process'); const r = spawnSync('npx.cmd', ['wrangler', 'secret', 'put', process.env._DS_SECRET_NAME], { input: process.env._DS_SECRET_VAL, stdio: ['pipe', 'inherit', 'inherit'], shell: true }); process.exit(r.status ?? 1);"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Не вдалося записати секрет у Cloudflare Workers."
+    }
+} finally {
+    Remove-Item Env:_DS_SECRET_NAME -ErrorAction SilentlyContinue
+    Remove-Item Env:_DS_SECRET_VAL -ErrorAction SilentlyContinue
 }
 
 Write-Host ""
