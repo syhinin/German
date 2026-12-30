@@ -3,6 +3,7 @@ import type { AppEnv } from "../types";
 import type { TtsUsagePayload } from "../../shared/types";
 import { sha256Hex } from "../middleware/auth";
 import { stripJsonFences } from "./bridge-schema";
+import { sanitizeTextForTts } from "../../shared/tts-sanitize";
 import {
   buildTtsCacheKey,
   callGoogleChirp3Api,
@@ -14,8 +15,9 @@ import {
   resolveGoogleChirpVoice,
 } from "./tts-google";
 
-const PRIMARY_LLM = "@cf/google/gemma-4-26b-a4b-it";
-const FALLBACK_LLM = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+// Non-thinking Llama 3.3 is primary for reliable structured JSON output without reasoning-token truncation.
+const PRIMARY_LLM = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const FALLBACK_LLM = "@cf/google/gemma-4-26b-a4b-it";
 const WHISPER_MODEL = "@cf/openai/whisper-large-v3-turbo";
 
 export interface ChatMessage {
@@ -46,18 +48,88 @@ export function arrayBufferToBase64(buffer: ArrayBuffer): string {
   return btoa(binary);
 }
 
-function extractLlmText(result: unknown): string {
-  if (typeof result === "string") {
-    return result;
+function stripThinkingTags(text: string): string {
+  return text
+    .replace(/<thought>[\s\S]*?<\/thought>/gi, "")
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .trim();
+}
+
+/**
+ * Escapes raw literal newlines/carriage returns/tabs ONLY inside double-quoted
+ * JSON string literals (respecting escaped quotes and backslashes).
+ */
+function escapeRawControlCharsInJsonStrings(input: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (inString) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+      } else if (ch === "\\") {
+        out += ch;
+        escaped = true;
+      } else if (ch === "\"") {
+        out += ch;
+        inString = false;
+      } else if (ch === "\n") {
+        out += "\\n";
+      } else if (ch === "\r") {
+        out += "\\r";
+      } else if (ch === "\t") {
+        out += "\\t";
+      } else {
+        out += ch;
+      }
+    } else {
+      out += ch;
+      if (ch === "\"") inString = true;
+    }
   }
-  if (result && typeof result === "object") {
+  return out;
+}
+
+export function parseLlmJsonString(raw: string): unknown {
+  const withoutThinking = stripThinkingTags(raw);
+  const cleaned = stripJsonFences(withoutThinking);
+
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    // Fall through to outermost object extraction & control-char repair
+  }
+
+  const firstBrace = cleaned.indexOf("{");
+  const lastBrace = cleaned.lastIndexOf("}");
+  const candidate =
+    firstBrace >= 0 && lastBrace > firstBrace
+      ? cleaned.slice(firstBrace, lastBrace + 1)
+      : cleaned;
+
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    const repaired = escapeRawControlCharsInJsonStrings(candidate);
+    return JSON.parse(repaired);
+  }
+}
+
+function extractLlmText(result: unknown): string {
+  let raw = "";
+  if (typeof result === "string") {
+    raw = result;
+  } else if (result && typeof result === "object") {
     const rec = result as {
       response?: unknown;
       choices?: Array<{ message?: { content?: unknown }; text?: unknown }>;
     };
     const choiceContent = rec.choices?.[0]?.message?.content;
-    if (typeof choiceContent === "string") return choiceContent;
-    if (Array.isArray(choiceContent)) {
+    if (typeof choiceContent === "string") {
+      raw = choiceContent;
+    } else if (Array.isArray(choiceContent)) {
       const textParts = choiceContent
         .map((p) =>
           p && typeof p === "object" && "text" in p && typeof (p as { text?: unknown }).text === "string"
@@ -65,16 +137,61 @@ function extractLlmText(result: unknown): string {
             : ""
         )
         .filter(Boolean);
-      if (textParts.length > 0) return textParts.join("\n");
-    }
-    const choiceText = rec.choices?.[0]?.text;
-    if (typeof choiceText === "string") return choiceText;
-    if (typeof rec.response === "string") return rec.response;
-    if (rec.response && typeof rec.response === "object") {
+      if (textParts.length > 0) raw = textParts.join("\n");
+    } else if (typeof rec.choices?.[0]?.text === "string") {
+      raw = rec.choices[0].text;
+    } else if (typeof rec.response === "string") {
+      raw = rec.response;
+    } else if (rec.response && typeof rec.response === "object") {
       return JSON.stringify(rec.response);
     }
   }
-  throw new AiServiceError("Неочікувана відповідь від Workers AI LLM.");
+
+  const cleaned = stripThinkingTags(raw);
+  if (!cleaned) {
+    throw new AiServiceError("Неочікувана або порожня відповідь від Workers AI LLM.");
+  }
+  return cleaned;
+}
+
+async function runSingleLlmModel(
+  env: AppEnv,
+  model: string,
+  messages: ChatMessage[],
+  options: { maxTokens: number; temperature: number; jsonMode: boolean }
+): Promise<string> {
+  const tokenBudget =
+    model === FALLBACK_LLM
+      ? Math.max(options.maxTokens * 2, 2048)
+      : options.maxTokens;
+
+  const basePayload: Record<string, unknown> = {
+    messages,
+    max_completion_tokens: tokenBudget,
+    max_tokens: tokenBudget,
+    temperature: options.temperature,
+  };
+
+  if (options.jsonMode) {
+    try {
+      const res = await env.AI.run(model as Parameters<Ai["run"]>[0], {
+        ...basePayload,
+        response_format: { type: "json_object" },
+      });
+      return extractLlmText(res);
+    } catch (jsonModeErr) {
+      console.error(
+        JSON.stringify({
+          event: "llm_json_mode_retry_plain",
+          model,
+          error: jsonModeErr instanceof Error ? jsonModeErr.message : String(jsonModeErr),
+        })
+      );
+    }
+  }
+
+  const res = await env.AI.run(model as Parameters<Ai["run"]>[0], basePayload);
+  return extractLlmText(res);
 }
 
 export async function runLlmText(
@@ -89,18 +206,12 @@ export async function runLlmText(
   const maxTokens = options?.maxTokens ?? 900;
   const temperature = options?.temperature ?? 0.6;
 
-  const attemptModel = async (model: string): Promise<string> => {
-    const res = await env.AI.run(model as Parameters<Ai["run"]>[0], {
-      messages,
-      max_completion_tokens: maxTokens,
-      max_tokens: maxTokens,
-      temperature,
-    } as Record<string, unknown>);
-    return extractLlmText(res);
-  };
-
   try {
-    const text = await attemptModel(PRIMARY_LLM);
+    const text = await runSingleLlmModel(env, PRIMARY_LLM, messages, {
+      maxTokens,
+      temperature,
+      jsonMode: false,
+    });
     return { text, model: PRIMARY_LLM };
   } catch (primaryErr) {
     console.error(
@@ -111,7 +222,11 @@ export async function runLlmText(
       })
     );
     try {
-      const text = await attemptModel(FALLBACK_LLM);
+      const text = await runSingleLlmModel(env, FALLBACK_LLM, messages, {
+        maxTokens,
+        temperature,
+        jsonMode: false,
+      });
       return { text, model: FALLBACK_LLM };
     } catch (fallbackErr) {
       console.error(
@@ -134,39 +249,61 @@ export async function runLlmJson<T>(
   schema: z.ZodType<T>,
   options?: { maxTokens?: number; temperature?: number }
 ): Promise<{ data: T; model: string }> {
-  const { text, model } = await runLlmText(env, messages, options);
-  const cleaned = stripJsonFences(text);
+  if (!env.AI) {
+    throw new AiServiceError("Workers AI binding не підключено.");
+  }
 
-  const tryParse = (raw: string): T => {
-    const obj: unknown = JSON.parse(raw);
-    return schema.parse(obj);
-  };
+  const maxTokens = options?.maxTokens ?? 900;
+  const temperature = options?.temperature ?? 0.6;
+  const models = [PRIMARY_LLM, FALLBACK_LLM];
+  let hadFormatFailure = false;
 
-  try {
-    return { data: tryParse(cleaned), model };
-  } catch {
-    // Try extracting the outermost JSON object block
-    const firstBrace = cleaned.indexOf("{");
-    const lastBrace = cleaned.lastIndexOf("}");
-    if (firstBrace >= 0 && lastBrace > firstBrace) {
-      try {
-        return { data: tryParse(cleaned.slice(firstBrace, lastBrace + 1)), model };
-      } catch (err) {
-        console.error(
-          JSON.stringify({
-            event: "llm_json_parse_failed",
-            model,
-            preview: cleaned.slice(0, 300),
-            error: err instanceof Error ? err.message : String(err),
-          })
-        );
-      }
+  for (const model of models) {
+    let rawText: string;
+    try {
+      rawText = await runSingleLlmModel(env, model, messages, {
+        maxTokens,
+        temperature,
+        jsonMode: true,
+      });
+    } catch (callErr) {
+      console.error(
+        JSON.stringify({
+          event: "llm_json_call_failed",
+          model,
+          error: callErr instanceof Error ? callErr.message : String(callErr),
+        })
+      );
+      continue;
     }
+
+    try {
+      const obj = parseLlmJsonString(rawText);
+      const data = schema.parse(obj);
+      return { data, model };
+    } catch (parseErr) {
+      hadFormatFailure = true;
+      console.error(
+        JSON.stringify({
+          event: "llm_json_attempt_failed",
+          model,
+          preview: rawText.slice(0, 300),
+          error: parseErr instanceof Error ? parseErr.message : String(parseErr),
+        })
+      );
+    }
+  }
+
+  if (hadFormatFailure) {
     throw new AiServiceError(
       "AI повернув некоректний формат відповіді. Спробуй ще раз.",
       502
     );
   }
+  throw new AiServiceError(
+    "Workers AI тимчасово недоступний. У локальному режимі увійди через `wrangler login` або задеплой на Cloudflare.",
+    503
+  );
 }
 
 export interface SttResult {
@@ -270,10 +407,11 @@ async function notifyOwnerTtsAlert(env: AppEnv, text: string): Promise<void> {
 
 export async function synthesizeSpeech(
   env: AppEnv,
-  text: string,
+  rawText: string,
   voice = "de-DE-Chirp3-HD-Aoede",
   rate = 0.95
 ): Promise<TtsResponse> {
+  const text = sanitizeTextForTts(rawText);
   const safeRate = Math.min(1.4, Math.max(0.7, rate));
   const lang = voiceToLang();
 

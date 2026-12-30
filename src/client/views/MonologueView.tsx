@@ -6,8 +6,10 @@ import {
   HardDrive,
   History,
   Loader2,
+  Lock,
   Mic,
   Play,
+  RotateCcw,
   Square,
   TrendingUp,
   User,
@@ -302,6 +304,11 @@ export function MonologueView({ profile }: MonologueViewProps) {
   };
 
   const resetDrill = () => {
+    if (recorderRef.current) {
+      recorderRef.current.cancel();
+      recorderRef.current = null;
+    }
+    setRecordingState("idle");
     setRoundResults([]);
     setPitstop(null);
     setCheckpointSaved(false);
@@ -311,6 +318,13 @@ export function MonologueView({ profile }: MonologueViewProps) {
     setTimerActive(false);
     setStep("prep");
   };
+
+  const topicLocked =
+    timerActive ||
+    recordingState !== "idle" ||
+    step === "round" ||
+    step === "pitstop" ||
+    (step === "prep" && timerSec < 60);
 
   const runCompare = async () => {
     if (!compareOlderId || !compareNewerId || compareOlderId === compareNewerId) {
@@ -373,17 +387,38 @@ export function MonologueView({ profile }: MonologueViewProps) {
               </span>
             </div>
             <div>
-              <label className="text-secondary mb-1.5 block text-xs font-semibold">
-                Тема монологу:
-              </label>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <label className="text-secondary text-xs font-semibold">
+                  Тема монологу:
+                </label>
+                {topicLocked && (
+                  <div className="flex items-center gap-2">
+                    <span className="badge-warning inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold">
+                      <Lock className="h-3 w-3" />
+                      Тема заблокована під час активного таймера
+                    </span>
+                    <button
+                      type="button"
+                      onClick={resetDrill}
+                      className="btn-secondary inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Скинути
+                    </button>
+                  </div>
+                )}
+              </div>
               <CustomSelect
                 value={topic.topicKey}
+                disabled={topicLocked}
+                ariaLabel="Тема монологу"
                 options={phaseTopics.map((t) => ({
                   value: t.topicKey,
                   label: t.titleUk,
                   sublabel: t.titleDe,
                 }))}
                 onChange={(val) => {
+                  if (topicLocked) return;
                   setTopicKey(val);
                   resetDrill();
                 }}

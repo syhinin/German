@@ -12,7 +12,13 @@ import {
   Volume2,
 } from "lucide-react";
 import { apiFetch, getAuthHeaders } from "../lib/api";
-import { AudioRecorder, speakGerman, stopSpeaking } from "../lib/audio";
+import {
+  AudioRecorder,
+  onAudioStateChange,
+  speakGerman,
+  stopSpeaking,
+  type AudioPlaybackState,
+} from "../lib/audio";
 import { hapticNotify } from "../lib/telegram";
 import { CustomSelect } from "../components/CustomSelect";
 import { SegmentedTabs } from "../components/SegmentedTabs";
@@ -36,6 +42,7 @@ export function ListeningView({ profile }: ListeningViewProps) {
   const [playedOnce, setPlayedOnce] = useState(false);
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [submittedScore, setSubmittedScore] = useState<number | null>(null);
+  const [audioState, setAudioState] = useState<AudioPlaybackState>("idle");
 
   // Selective Shadowing state
   const [showReduced, setShowReduced] = useState(false);
@@ -86,7 +93,9 @@ export function ListeningView({ profile }: ListeningViewProps) {
   }, [subTab, loadPodcasts]);
 
   useEffect(() => {
+    const unsub = onAudioStateChange(setAudioState);
     return () => {
+      unsub();
       if (mirrorUrl) URL.revokeObjectURL(mirrorUrl);
       stopSpeaking();
     };
@@ -305,12 +314,24 @@ export function ListeningView({ profile }: ListeningViewProps) {
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    disabled={playedOnce && submittedScore === null && profile.phase === 2}
+                    disabled={
+                      audioState === "loading" ||
+                      (playedOnce && submittedScore === null && profile.phase === 2)
+                    }
                     onClick={() => playClip(1.0, true)}
-                    className="btn-primary flex items-center gap-2 px-4 py-2.5 text-xs"
+                    className="btn-primary flex items-center gap-2 px-4 py-2.5 text-xs disabled:opacity-60"
                   >
-                    <Play className="h-4 w-4" />
-                    {playedOnce ? "Відтворено (1×)" : "Прослухати 1 раз (1.0x)"}
+                    {audioState === "loading" ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Завантаження...
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-4 w-4" />
+                        {playedOnce ? "Відтворено (1×)" : "Прослухати 1 раз (1.0x)"}
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"

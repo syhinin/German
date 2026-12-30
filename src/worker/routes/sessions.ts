@@ -35,9 +35,15 @@ const StartSessionSchema = z.object({
 
 const TurnReplySchema = z.object({
   replyDe: z.string().min(1),
-  recastNoteUk: z.string().nullable().optional(),
-  hints: z.array(z.string()).optional().default([]),
-  targetConnectorUsed: z.boolean().optional().default(false),
+  recastNoteUk: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? null : v),
+    z.string().nullable().optional()
+  ),
+  hints: z.preprocess(
+    (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []),
+    z.array(z.string())
+  ),
+  targetConnectorUsed: z.preprocess((v) => Boolean(v), z.boolean()),
 });
 
 const AnalysisResultSchema = z.object({
@@ -318,7 +324,7 @@ sessionRoutes.post("/sessions/:id/turn", async (c) => {
 
   try {
     const { data, model } = await runLlmJson(c.env, messages, TurnReplySchema, {
-      maxTokens: 550,
+      maxTokens: 800,
       temperature: 0.7,
     });
 

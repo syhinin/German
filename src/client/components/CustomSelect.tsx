@@ -30,9 +30,10 @@ export function CustomSelect<T extends string>({
   const listId = useId();
 
   const selected = options.find((o) => o.value === value);
+  const isOpen = open && !disabled;
 
   useEffect(() => {
-    if (!open) return;
+    if (!isOpen) return;
     const handleOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -47,7 +48,7 @@ export function CustomSelect<T extends string>({
       document.removeEventListener("mousedown", handleOutside);
       document.removeEventListener("keydown", handleEsc);
     };
-  }, [open]);
+  }, [isOpen]);
 
   const handleToggle = () => {
     if (disabled) return;
@@ -94,23 +95,23 @@ export function CustomSelect<T extends string>({
         type="button"
         disabled={disabled}
         aria-haspopup="listbox"
-        aria-expanded={open}
+        aria-expanded={isOpen}
         aria-controls={listId}
         aria-label={ariaLabel}
         onClick={handleToggle}
         onKeyDown={handleKeyDown}
-        className="input-field flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-sm font-medium disabled:opacity-50"
+        className="input-field flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
       >
         <span className="truncate" style={{ color: selected ? "var(--text-primary)" : "var(--text-muted)" }}>
           {selected ? selected.label : placeholder}
         </span>
         <ChevronDown
-          className={`h-4 w-4 shrink-0 transition-transform duration-150 ${open ? "rotate-180" : ""}`}
+          className={`h-4 w-4 shrink-0 transition-transform duration-150 ${isOpen ? "rotate-180" : ""}`}
           style={{ color: "var(--text-muted)" }}
         />
       </button>
 
-      {open && (
+      {isOpen && (
         <ul
           id={listId}
           role="listbox"

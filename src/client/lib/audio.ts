@@ -1,4 +1,5 @@
 import { apiFetch, getAuthHeaders } from "./api";
+import { sanitizeTextForTts } from "../../shared/tts-sanitize";
 import type { TtsVoice } from "../../shared/types";
 
 function pickRecorderMimeType(): string | undefined {
@@ -102,16 +103,50 @@ export async function transcribeBlob(
   });
 }
 
+export type AudioPlaybackState = "idle" | "loading" | "playing";
+
 let currentAudio: HTMLAudioElement | null = null;
+let currentAudioUrl: string | null = null;
+let activeTtsAbort: AbortController | null = null;
+let speakSeq = 0;
+
+const audioStateListeners = new Set<(state: AudioPlaybackState) => void>();
+let lastAudioState: AudioPlaybackState = "idle";
+
+function emitAudioState(state: AudioPlaybackState): void {
+  if (lastAudioState === state) return;
+  lastAudioState = state;
+  audioStateListeners.forEach((cb) => cb(state));
+}
+
+export function onAudioStateChange(cb: (state: AudioPlaybackState) => void): () => void {
+  audioStateListeners.add(cb);
+  cb(lastAudioState);
+  return () => {
+    audioStateListeners.delete(cb);
+  };
+}
 
 export function stopSpeaking(): void {
+  speakSeq++;
+  if (activeTtsAbort) {
+    activeTtsAbort.abort();
+    activeTtsAbort = null;
+  }
   if (currentAudio) {
+    currentAudio.onended = null;
+    currentAudio.onerror = null;
     currentAudio.pause();
     currentAudio = null;
+  }
+  if (currentAudioUrl) {
+    URL.revokeObjectURL(currentAudioUrl);
+    currentAudioUrl = null;
   }
   if (typeof window !== "undefined" && "speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
+  emitAudioState("idle");
 }
 
 let ttsNoticeListener: ((message: string) => void) | null = null;
@@ -139,8 +174,17 @@ function scoreGermanBrowserVoice(voice: SpeechSynthesisVoice, targetLang: string
   return score;
 }
 
-function speakWithBrowser(text: string, lang: string, rate: number): void {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+function speakWithBrowser(
+  text: string,
+  lang: string,
+  rate: number,
+  mySeq: number
+): void {
+  if (mySeq !== speakSeq) return;
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    emitAudioState("idle");
+    return;
+  }
   window.speechSynthesis.cancel();
   const utter = new SpeechSynthesisUtterance(text);
   utter.lang = lang;
@@ -154,14 +198,35 @@ function speakWithBrowser(text: string, lang: string, rate: number): void {
 
   if (best) utter.voice = best;
 
+  utter.onstart = () => {
+    if (mySeq === speakSeq) emitAudioState("playing");
+  };
+  utter.onend = () => {
+    if (mySeq === speakSeq) emitAudioState("idle");
+  };
+  utter.onerror = () => {
+    if (mySeq === speakSeq) emitAudioState("idle");
+  };
+
   window.speechSynthesis.speak(utter);
+  emitAudioState("playing");
 }
 
 export async function speakGerman(
   text: string,
   options?: { voice?: TtsVoice; rate?: number }
-): Promise<"google" | "azure" | "browser" | "limit_reached"> {
+): Promise<"google" | "azure" | "browser" | "limit_reached" | "cancelled"> {
   stopSpeaking();
+  const mySeq = speakSeq;
+  const spokenText = sanitizeTextForTts(text);
+  if (!spokenText) {
+    return "cancelled";
+  }
+
+  const controller = new AbortController();
+  activeTtsAbort = controller;
+  emitAudioState("loading");
+
   try {
     const res = await fetch("/api/voice/tts", {
       method: "POST",
@@ -170,22 +235,60 @@ export async function speakGerman(
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        text,
+        text: spokenText,
         voice: options?.voice,
         rate: options?.rate,
       }),
+      signal: controller.signal,
     });
+
+    if (mySeq !== speakSeq || controller.signal.aborted) {
+      return "cancelled";
+    }
 
     const contentType = res.headers.get("content-type") ?? "";
     const ttsModeHeader = res.headers.get("x-tts-mode") ?? "";
     if (res.ok && contentType.includes("audio/")) {
       const blob = await res.blob();
+      if (mySeq !== speakSeq || controller.signal.aborted) {
+        return "cancelled";
+      }
+
+      if (currentAudioUrl) {
+        URL.revokeObjectURL(currentAudioUrl);
+        currentAudioUrl = null;
+      }
+
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       currentAudio = audio;
-      audio.onended = () => URL.revokeObjectURL(url);
-      audio.onerror = () => URL.revokeObjectURL(url);
+      currentAudioUrl = url;
+      if (activeTtsAbort === controller) {
+        activeTtsAbort = null;
+      }
+
+      const cleanup = () => {
+        if (currentAudio === audio) {
+          currentAudio = null;
+          if (currentAudioUrl === url) {
+            URL.revokeObjectURL(url);
+            currentAudioUrl = null;
+          }
+          emitAudioState("idle");
+        } else {
+          URL.revokeObjectURL(url);
+        }
+      };
+
+      audio.onended = cleanup;
+      audio.onerror = cleanup;
+      emitAudioState("playing");
       await audio.play();
+      if (mySeq !== speakSeq) {
+        audio.pause();
+        cleanup();
+        return "cancelled";
+      }
       return ttsModeHeader.startsWith("google") ? "google" : "azure";
     }
 
@@ -193,18 +296,33 @@ export async function speakGerman(
       const data = (await res.json()) as
         | { mode: "browser_tts"; text: string; lang: string; rate: number }
         | { mode: "limit_reached"; text: string; lang: string; rate: number; messageUk: string };
+      if (mySeq !== speakSeq || controller.signal.aborted) {
+        return "cancelled";
+      }
+      if (activeTtsAbort === controller) {
+        activeTtsAbort = null;
+      }
       if (data.mode === "limit_reached") {
         ttsNoticeListener?.(data.messageUk);
-        speakWithBrowser(data.text, data.lang, data.rate);
+        speakWithBrowser(sanitizeTextForTts(data.text), data.lang, data.rate, mySeq);
         return "limit_reached";
       }
-      speakWithBrowser(data.text, data.lang, data.rate);
+      speakWithBrowser(sanitizeTextForTts(data.text), data.lang, data.rate, mySeq);
       return "browser";
     }
   } catch {
-    // Graceful fallback to browser TTS
+    if (mySeq !== speakSeq || controller.signal.aborted) {
+      return "cancelled";
+    }
+    // Graceful fallback to browser TTS only if not superseded/aborted
   }
 
-  speakWithBrowser(text, options?.voice?.slice(0, 5) ?? "de-DE", options?.rate ?? 0.92);
+  if (mySeq !== speakSeq || controller.signal.aborted) {
+    return "cancelled";
+  }
+  if (activeTtsAbort === controller) {
+    activeTtsAbort = null;
+  }
+  speakWithBrowser(spokenText, options?.voice?.slice(0, 5) ?? "de-DE", options?.rate ?? 0.92, mySeq);
   return "browser";
 }

@@ -62,19 +62,20 @@ function mapPodcast(row: RawPodcastRow): DailyPodcast {
 }
 
 const PodcastAiSchema = z.object({
-  title: z.string().min(2).max(120),
-  summaryUk: z.string().min(5).max(600),
-  scriptDe: z.string().min(40).max(5000),
-  featuredChunks: z
-    .array(
-      z.object({
-        phraseDe: z.string().min(1).max(140),
-        translationUk: z.string().min(1).max(160),
-      })
-    )
-    .max(6)
-    .optional()
-    .default([]),
+  title: z.string().min(2).max(160),
+  summaryUk: z.string().min(5).max(800),
+  scriptDe: z.string().min(30).max(6000),
+  featuredChunks: z.preprocess(
+    (v) => (Array.isArray(v) ? v : []),
+    z
+      .array(
+        z.object({
+          phraseDe: z.string().min(1).max(140),
+          translationUk: z.string().min(1).max(160),
+        })
+      )
+      .max(6)
+  ),
 });
 
 podcastRoutes.get("/podcasts", async (c) => {
@@ -120,7 +121,7 @@ podcastRoutes.post("/podcasts/generate", async (c) => {
         { role: "user", content: prompt },
       ],
       PodcastAiSchema,
-      { maxTokens: 1200, temperature: 0.7 }
+      { maxTokens: 2000, temperature: 0.7 }
     );
 
     let audioId: string | null = null;

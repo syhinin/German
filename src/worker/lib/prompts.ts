@@ -65,6 +65,7 @@ DUAL-TIMING CORRECTIVE FEEDBACK RULES:
 2. NEVER give a grammar lecture mid-conversation.
 3. If the learner makes a critical/fossilized error from the radar above OR a communication-blocking error, weave at most ONE gentle conversational recast into your German reply, AND briefly describe it in Ukrainian in "recastNoteUk" (1 short sentence). Otherwise set "recastNoteUk": null.
 4. Set "targetConnectorUsed": true if the learner naturally used any of the target connectors in their latest message.
+5. Even if the learner speaks or writes in English, Ukrainian, or broken German, ALWAYS stay in role, answer naturally in German, gently encourage them in German/recastNoteUk, and return strictly valid JSON.
 
 Respond strictly with valid JSON only (no markdown fences, no commentary):
 {
