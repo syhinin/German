@@ -369,14 +369,10 @@ test.describe("DeutschSprint Full User Flows & Bug Regressions", () => {
     await page.locator("nav").getByRole("button", { name: "Слухання" }).click();
     await expect(page.getByText("1. Single-Pass Mode (без тексту)")).toBeVisible();
 
-    // Trigger rapid clicks on playback buttons -> single track only!
-    const playBtn = page.getByRole("button", { name: /Прослухати 1 раз/ });
-    await playBtn.click();
-    // Button should enter loading state while TTS request is in flight
-    await expect(page.getByRole("button", { name: /Завантаження/ })).toBeDisabled();
-
-    // Wait briefly and also trigger 1.25x speed button to supersede any previous audio
-    await page.waitForTimeout(80);
+    // Trigger rapid clicks on two non-preloaded speeds -> only the latest track plays (0 overlap!)
+    const btn14 = page.getByRole("button", { name: "1.4x" });
+    await btn14.click();
+    await page.waitForTimeout(60);
     await page.getByRole("button", { name: "1.25x" }).click();
     await page.waitForTimeout(450);
 
@@ -390,7 +386,7 @@ test.describe("DeutschSprint Full User Flows & Bug Regressions", () => {
     expect(stats.calls).toBe(1);
     expect(stats.max).toBeLessThanOrEqual(1);
 
-    await page.getByRole("button", { name: "Стоп" }).click();
+    await page.getByRole("button", { name: "Пауза" }).click();
 
     // Toggle live reductions & shadowing
     await page.getByRole("button", { name: /Живі редукції/ }).click();

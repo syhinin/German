@@ -5,6 +5,7 @@ import {
   Headphones,
   Loader2,
   Mic,
+  Pause,
   Play,
   Radio,
   Send,
@@ -15,8 +16,10 @@ import { apiFetch, getAuthHeaders } from "../lib/api";
 import {
   AudioRecorder,
   onAudioStateChange,
+  preloadGermanAudio,
   speakGerman,
   stopSpeaking,
+  togglePauseSpeaking,
   type AudioPlaybackState,
 } from "../lib/audio";
 import { hapticNotify } from "../lib/telegram";
@@ -103,6 +106,15 @@ export function ListeningView({ profile }: ListeningViewProps) {
   }, [mirrorUrl]);
 
   const activeClip = clips.find((c) => c.id === selectedClipId) ?? clips[0] ?? null;
+
+  // Preload active clip audio so clicking Play is instant (0ms delay)
+  useEffect(() => {
+    if (!activeClip) return;
+    void preloadGermanAudio(activeClip.transcript_clean, {
+      voice: activeClip.voice_name,
+      rate: 1.0,
+    });
+  }, [activeClip]);
 
   const resetClipState = () => {
     setPlayedOnce(false);
@@ -336,10 +348,21 @@ export function ListeningView({ profile }: ListeningViewProps) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => stopSpeaking()}
-                    className="btn-secondary px-3 py-2 text-xs font-semibold"
+                    disabled={audioState === "idle" || audioState === "loading"}
+                    onClick={() => void togglePauseSpeaking()}
+                    className="btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold disabled:opacity-50"
                   >
-                    Стоп
+                    {audioState === "paused" ? (
+                      <>
+                        <Play className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+                        Продовжити
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="h-3.5 w-3.5" />
+                        Пауза
+                      </>
+                    )}
                   </button>
                 </div>
 

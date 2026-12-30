@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -18,6 +18,7 @@ import { hapticNotify } from "../lib/telegram";
 import { MicButton } from "../components/MicButton";
 import { SegmentedTabs } from "../components/SegmentedTabs";
 import { InteractiveGermanText } from "../components/InteractiveGermanText";
+import { detectUsedConnectors } from "../../shared/connector-match";
 import {
   PHASE_META,
   type Scenario,
@@ -62,8 +63,17 @@ export function SessionView({
   const [repairAttempts, setRepairAttempts] = useState<Record<string, string>>({});
   const [checkingRepairId, setCheckingRepairId] = useState<string | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
 
-  const userTurnCount = session.transcript.filter((t) => t.role === "user").length;
+  const userTurns = session.transcript.filter((t) => t.role === "user");
+  const userTurnCount = userTurns.length;
+  const targetConnectors = scenario?.target_connectors ?? [];
+  const usedConnectorsSet = new Set<string>();
+  for (const t of userTurns) {
+    for (const c of detectUsedConnectors(t.text, targetConnectors)) {
+      usedConnectorsSet.add(c);
+    }
+  }
   const lastAssistantTurn = [...session.transcript]
     .reverse()
     .find((t) => t.role === "assistant");
@@ -272,16 +282,22 @@ export function SessionView({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="text-muted text-[11px] font-medium">
-                    Цільові зв’язки:
+                    Цільові зв’язки ({usedConnectorsSet.size}/{targetConnectors.length}):
                   </span>
-                  {scenario.target_connectors.map((c) => (
-                    <span
-                      key={c}
-                      className="badge-accent rounded-md px-2 py-0.5 text-[11px] font-semibold"
-                    >
-                      {c}
-                    </span>
-                  ))}
+                  {targetConnectors.map((c) => {
+                    const used = usedConnectorsSet.has(c);
+                    return (
+                      <span
+                        key={c}
+                        className={`${
+                          used ? "badge-success" : "badge-accent"
+                        } inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold`}
+                      >
+                        {used && <CheckCircle2 className="h-3 w-3" />}
+                        {c}
+                      </span>
+                    );
+                  })}
                 </div>
                 <div className="flex items-center gap-3">
                   <button
@@ -315,6 +331,11 @@ export function SessionView({
               <p className="text-secondary mt-2 text-xs leading-relaxed">
                 {scenario.situation_uk}
               </p>
+              {targetConnectors.length > 0 && (
+                <p className="text-muted mt-1 text-[11px]">
+                  Вживай ці конструкції у своїх репліках — вони автоматично підсвітяться зеленим.
+                </p>
+              )}
             </div>
           )}
 
@@ -376,11 +397,11 @@ export function SessionView({
                           <Volume2 className="h-3.5 w-3.5" />
                           Озвучити
                         </button>
-                        {turn.targetConnectorUsed && (
+                        {turn.matchedConnectors && turn.matchedConnectors.length > 0 ? (
                           <span className="badge-success rounded-md px-1.5 py-0.5 text-[10px] font-semibold">
-                            Цільова зв’язка ✓
+                            {turn.matchedConnectors.join(", ")} ✓
                           </span>
-                        )}
+                        ) : null}
                       </div>
                     )}
                   </div>
@@ -407,7 +428,11 @@ export function SessionView({
                 <button
                   key={idx}
                   type="button"
-                  onClick={() => setInputText(hint)}
+                  onClick={() => {
+                    const cleanedHint = hint.replace(/\s*(\.{3,}|…)\s*$/, " ");
+                    setInputText(cleanedHint);
+                    composerRef.current?.focus();
+                  }}
                   className="badge-warning rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition hover:opacity-90"
                 >
                   {hint}
@@ -429,6 +454,7 @@ export function SessionView({
                 }}
               />
               <textarea
+                ref={composerRef}
                 rows={2}
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
@@ -464,8 +490,12 @@ export function SessionView({
                   type="button"
                   disabled={analyzing}
                   onClick={() => void runAnalysis()}
-                  className="btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
-                  style={{ color: "var(--warning-text)" }}
+                  className={`${
+                    userTurnCount >= 3 ? "btn-primary" : "btn-secondary"
+                  } flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold`}
+                  style={
+                    userTurnCount >= 3 ? undefined : { color: "var(--warning-text)" }
+                  }
                 >
                   {analyzing ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -487,18 +517,38 @@ export function SessionView({
         <div className="space-y-3">
           {session.review_items.length === 0 ? (
             <div className="card p-6 text-center">
-              <p className="text-secondary text-sm">
-                Після 2–6 реплік у діалозі натисни «Завершити діалог → Розбір», і
-                тут з’являться твої 3 пріоритетні помилки для самовиправлення
-                вголос.
-              </p>
-              <button
-                type="button"
-                onClick={() => setTab("dialogue")}
-                className="btn-secondary mt-3 px-4 py-2 text-xs font-semibold"
-              >
-                До діалогу
-              </button>
+              {session.dialogue_done ? (
+                <>
+                  <p className="text-sm font-semibold" style={{ color: "var(--success-text)" }}>
+                    Критичних помилок не знайдено ✓
+                  </p>
+                  <p className="text-secondary mt-1 text-xs">
+                    Чудовий результат! Переходь до вкладки «3. Upgrade», щоб прокачати формулювання.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setTab("upgrade")}
+                    className="btn-primary mt-3 px-4 py-2 text-xs font-semibold"
+                  >
+                    Перейти до Upgrade
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="text-secondary text-sm">
+                    Після 2–6 реплік у діалозі натисни «Завершити діалог → Розбір», і
+                    тут з’являться твої 3 пріоритетні помилки для самовиправлення
+                    вголос.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setTab("dialogue")}
+                    className="btn-secondary mt-3 px-4 py-2 text-xs font-semibold"
+                  >
+                    До діалогу
+                  </button>
+                </>
+              )}
             </div>
           ) : (
             <>

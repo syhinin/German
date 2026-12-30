@@ -3,6 +3,7 @@ import { z } from "zod";
 import { sanitizeTextForTts } from "../src/shared/tts-sanitize";
 import { AiServiceError, parseLlmJsonString, runLlmJson } from "../src/worker/lib/ai";
 import {
+  clearAudioCache,
   onAudioStateChange,
   speakGerman,
   stopSpeaking,
@@ -11,6 +12,7 @@ import type { AppEnv } from "../src/worker/types";
 
 afterEach(() => {
   stopSpeaking();
+  clearAudioCache();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });

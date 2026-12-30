@@ -312,13 +312,13 @@ describe("Full Backend Feature & Bug Regression Flows (SQLite D1)", () => {
         body: JSON.stringify({ text: "warten auf (+ Akk)" }),
       });
       expect(ttsRes.status).toBe(200);
-      expect(capturedGoogleText).toBe("warten auf");
+      expect(capturedGoogleText).toBe("warten auf.");
 
       // Usage endpoint reflects charged chars
       const usageRes = await callWorker(env, "/api/voice/usage", { headers });
       expect(usageRes.status).toBe(200);
       const usageJson = (await usageRes.json()) as { usage: { usedChars: number } };
-      expect(usageJson.usage.usedChars).toBe("warten auf".length);
+      expect(usageJson.usage.usedChars).toBe("warten auf.".length);
     } finally {
       sqlite.close();
     }

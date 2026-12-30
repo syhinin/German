@@ -103,12 +103,42 @@ export async function transcribeBlob(
   });
 }
 
-export type AudioPlaybackState = "idle" | "loading" | "playing";
+export type AudioPlaybackState = "idle" | "loading" | "playing" | "paused";
 
 let currentAudio: HTMLAudioElement | null = null;
 let currentAudioUrl: string | null = null;
 let activeTtsAbort: AbortController | null = null;
 let speakSeq = 0;
+
+// In-memory LRU Blob cache so repeated/preloaded phrases play instantly (<10ms, 0 extra requests)
+const MAX_AUDIO_CACHE_ENTRIES = 60;
+const ttsBlobCache = new Map<string, Blob>();
+const pendingPreloads = new Map<string, Promise<Blob | null>>();
+
+function buildClientTtsKey(text: string, voice?: TtsVoice, rate?: number): string {
+  const safeRate = Math.min(1.4, Math.max(0.7, rate ?? 0.92)).toFixed(2);
+  return `${voice ?? "default"}|${safeRate}|${text}`;
+}
+
+function storeBlobInCache(key: string, blob: Blob): void {
+  if (ttsBlobCache.has(key)) {
+    ttsBlobCache.delete(key);
+  }
+  ttsBlobCache.set(key, blob);
+  while (ttsBlobCache.size > MAX_AUDIO_CACHE_ENTRIES) {
+    const oldestKey = ttsBlobCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      ttsBlobCache.delete(oldestKey);
+    } else {
+      break;
+    }
+  }
+}
+
+export function clearAudioCache(): void {
+  ttsBlobCache.clear();
+  pendingPreloads.clear();
+}
 
 const audioStateListeners = new Set<(state: AudioPlaybackState) => void>();
 let lastAudioState: AudioPlaybackState = "idle";
@@ -147,6 +177,46 @@ export function stopSpeaking(): void {
     window.speechSynthesis.cancel();
   }
   emitAudioState("idle");
+}
+
+export function pauseSpeaking(): void {
+  if (currentAudio && !currentAudio.paused) {
+    currentAudio.pause();
+    emitAudioState("paused");
+    return;
+  }
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+      window.speechSynthesis.pause();
+      emitAudioState("paused");
+    }
+  }
+}
+
+export async function resumeSpeaking(): Promise<void> {
+  if (currentAudio && currentAudio.paused) {
+    emitAudioState("playing");
+    try {
+      await currentAudio.play();
+    } catch {
+      emitAudioState("paused");
+    }
+    return;
+  }
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    if (window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+      emitAudioState("playing");
+    }
+  }
+}
+
+export async function togglePauseSpeaking(): Promise<void> {
+  if (lastAudioState === "playing") {
+    pauseSpeaking();
+  } else if (lastAudioState === "paused") {
+    await resumeSpeaking();
+  }
 }
 
 let ttsNoticeListener: ((message: string) => void) | null = null;
@@ -212,6 +282,110 @@ function speakWithBrowser(
   emitAudioState("playing");
 }
 
+async function playAudioBlob(
+  blob: Blob,
+  mySeq: number,
+  controller: AbortController | null
+): Promise<boolean> {
+  if (mySeq !== speakSeq || controller?.signal.aborted) {
+    return false;
+  }
+
+  if (currentAudioUrl) {
+    URL.revokeObjectURL(currentAudioUrl);
+    currentAudioUrl = null;
+  }
+
+  const url = URL.createObjectURL(blob);
+  const audio = new Audio(url);
+  currentAudio = audio;
+  currentAudioUrl = url;
+  if (controller && activeTtsAbort === controller) {
+    activeTtsAbort = null;
+  }
+
+  const cleanup = (delayRevoke: boolean) => {
+    if (currentAudio === audio) {
+      currentAudio = null;
+      if (currentAudioUrl === url) {
+        currentAudioUrl = null;
+      }
+      emitAudioState("idle");
+    }
+    if (delayRevoke) {
+      setTimeout(() => URL.revokeObjectURL(url), 200);
+    } else {
+      URL.revokeObjectURL(url);
+    }
+  };
+
+  audio.onended = () => cleanup(true);
+  audio.onerror = () => cleanup(false);
+  emitAudioState("playing");
+  try {
+    await audio.play();
+  } catch (err) {
+    // Pausing or switching tracks immediately after play() throws AbortError; ignore cleanly.
+    if (
+      mySeq !== speakSeq ||
+      audio.paused ||
+      (err instanceof DOMException && err.name === "AbortError")
+    ) {
+      return mySeq === speakSeq;
+    }
+    throw err;
+  }
+  if (mySeq !== speakSeq) {
+    audio.pause();
+    cleanup(false);
+    return false;
+  }
+  return true;
+}
+
+export async function preloadGermanAudio(
+  text: string,
+  options?: { voice?: TtsVoice; rate?: number }
+): Promise<void> {
+  const spokenText = sanitizeTextForTts(text);
+  if (!spokenText) return;
+  const cacheKey = buildClientTtsKey(spokenText, options?.voice, options?.rate);
+  if (ttsBlobCache.has(cacheKey) || pendingPreloads.has(cacheKey)) {
+    return;
+  }
+
+  const task = (async (): Promise<Blob | null> => {
+    try {
+      const res = await fetch("/api/voice/tts", {
+        method: "POST",
+        headers: {
+          ...getAuthHeaders(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          text: spokenText,
+          voice: options?.voice,
+          rate: options?.rate,
+        }),
+      });
+      const contentType = res.headers.get("content-type") ?? "";
+      if (res.ok && contentType.includes("audio/")) {
+        const blob = await res.blob();
+        storeBlobInCache(cacheKey, blob);
+        return blob;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      pendingPreloads.delete(cacheKey);
+    }
+  })();
+
+  pendingPreloads.set(cacheKey, task);
+  await task;
+}
+
 export async function speakGerman(
   text: string,
   options?: { voice?: TtsVoice; rate?: number }
@@ -221,6 +395,27 @@ export async function speakGerman(
   const spokenText = sanitizeTextForTts(text);
   if (!spokenText) {
     return "cancelled";
+  }
+
+  const cacheKey = buildClientTtsKey(spokenText, options?.voice, options?.rate);
+
+  // 1) Instant playback from in-memory Blob cache (0 network latency!)
+  const cachedBlob = ttsBlobCache.get(cacheKey);
+  if (cachedBlob) {
+    const played = await playAudioBlob(cachedBlob, mySeq, null);
+    return played ? "google" : "cancelled";
+  }
+
+  // 2) Reuse an in-flight preload request if one exists
+  const inflight = pendingPreloads.get(cacheKey);
+  if (inflight) {
+    emitAudioState("loading");
+    const preloadedBlob = await inflight;
+    if (mySeq !== speakSeq) return "cancelled";
+    if (preloadedBlob) {
+      const played = await playAudioBlob(preloadedBlob, mySeq, null);
+      return played ? "google" : "cancelled";
+    }
   }
 
   const controller = new AbortController();
@@ -253,42 +448,9 @@ export async function speakGerman(
       if (mySeq !== speakSeq || controller.signal.aborted) {
         return "cancelled";
       }
-
-      if (currentAudioUrl) {
-        URL.revokeObjectURL(currentAudioUrl);
-        currentAudioUrl = null;
-      }
-
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      currentAudio = audio;
-      currentAudioUrl = url;
-      if (activeTtsAbort === controller) {
-        activeTtsAbort = null;
-      }
-
-      const cleanup = () => {
-        if (currentAudio === audio) {
-          currentAudio = null;
-          if (currentAudioUrl === url) {
-            URL.revokeObjectURL(url);
-            currentAudioUrl = null;
-          }
-          emitAudioState("idle");
-        } else {
-          URL.revokeObjectURL(url);
-        }
-      };
-
-      audio.onended = cleanup;
-      audio.onerror = cleanup;
-      emitAudioState("playing");
-      await audio.play();
-      if (mySeq !== speakSeq) {
-        audio.pause();
-        cleanup();
-        return "cancelled";
-      }
+      storeBlobInCache(cacheKey, blob);
+      const played = await playAudioBlob(blob, mySeq, controller);
+      if (!played) return "cancelled";
       return ttsModeHeader.startsWith("google") ? "google" : "azure";
     }
 

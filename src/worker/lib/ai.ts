@@ -3,7 +3,7 @@ import type { AppEnv } from "../types";
 import type { TtsUsagePayload } from "../../shared/types";
 import { sha256Hex } from "../middleware/auth";
 import { stripJsonFences } from "./bridge-schema";
-import { sanitizeTextForTts } from "../../shared/tts-sanitize";
+import { formatTextForTtsSpeech } from "../../shared/tts-sanitize";
 import { normalizeReminderSettings } from "./reminders";
 import {
   buildTtsCacheKey,
@@ -415,7 +415,7 @@ export async function synthesizeSpeech(
   voice = "de-DE-Chirp3-HD-Aoede",
   rate = 0.95
 ): Promise<TtsResponse> {
-  const text = sanitizeTextForTts(rawText);
+  const text = formatTextForTtsSpeech(rawText);
   const safeRate = Math.min(1.4, Math.max(0.7, rate));
   const lang = voiceToLang();
 

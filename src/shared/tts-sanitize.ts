@@ -45,3 +45,15 @@ export function sanitizeTextForTts(text: string): string {
 
   return cleaned || original;
 }
+
+/**
+ * Formats text specifically for neural TTS synthesis: strips grammatical tags
+ * and adds a terminal period to bare phrases so voices finish with a natural cadence
+ * instead of clipping short trailing words like "auf" or "ob".
+ */
+export function formatTextForTtsSpeech(text: string): string {
+  const cleaned = sanitizeTextForTts(text);
+  if (!cleaned) return "";
+  if (/[.!?]$/.test(cleaned)) return cleaned;
+  return `${cleaned}.`;
+}

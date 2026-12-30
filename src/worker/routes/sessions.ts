@@ -21,6 +21,7 @@ import {
   buildPostSessionAnalysisPrompt,
   buildSelfRepairCheckPrompt,
 } from "../lib/prompts";
+import { detectUsedConnectors } from "../../shared/connector-match";
 
 export const sessionRoutes = new Hono<{
   Bindings: AppEnv;
@@ -46,58 +47,71 @@ const TurnReplySchema = z.object({
   targetConnectorUsed: z.preprocess((v) => Boolean(v), z.boolean()),
 });
 
+function normalizeRegister(val: unknown): "standard" | "umgangssprache" | "bildungssprache" {
+  const s = String(val ?? "").toLowerCase();
+  if (s.includes("umgang") || s.includes("informal") || s.includes("casual") || s.includes("spoken")) {
+    return "umgangssprache";
+  }
+  if (s.includes("bildung") || s.includes("formal") || s.includes("exam") || s.includes("academic")) {
+    return "bildungssprache";
+  }
+  return "standard";
+}
+
 const AnalysisResultSchema = z.object({
-  repairs: z
-    .array(
+  repairs: z.preprocess(
+    (v) => (Array.isArray(v) ? v : []),
+    z.array(
       z.object({
         wrongQuote: z.string().min(1),
         promptUk: z.string().min(1),
-        grammarHint: z.string().min(1),
+        grammarHint: z.preprocess((v) => (typeof v === "string" ? v : ""), z.string()),
         targetRight: z.string().min(1),
-        patternCode: z.string().optional().default("general"),
+        patternCode: z.preprocess(
+          (v) => (typeof v === "string" && v.trim() ? v.trim() : "general"),
+          z.string()
+        ),
       })
     )
-    .max(5)
-    .optional()
-    .default([]),
-  upgrades: z
-    .array(
+  ),
+  upgrades: z.preprocess(
+    (v) => (Array.isArray(v) ? v : []),
+    z.array(
       z.object({
         originalPhrase: z.string().min(1),
-        noteUk: z.string().optional().default(""),
+        noteUk: z.preprocess((v) => (typeof v === "string" ? v : ""), z.string()),
         naturalVersion: z.string().min(1),
         formalVersion: z.string().min(1),
-        chunks: z
-          .array(
-            z.object({
-              phraseDe: z.string().min(1),
-              articleOrPattern: z.string().optional().default(""),
-              translationUk: z.string().min(1),
-              contextSentence: z.string().min(1),
-              register: z
-                .enum(["standard", "umgangssprache", "bildungssprache"])
-                .optional()
-                .default("standard"),
-            })
-          )
-          .max(3)
-          .optional()
-          .default([]),
+        chunks: z.preprocess(
+          (v) => (Array.isArray(v) ? v : []),
+          z
+            .array(
+              z.object({
+                phraseDe: z.string().min(1),
+                articleOrPattern: z.preprocess((v) => (typeof v === "string" ? v : ""), z.string()),
+                translationUk: z.string().min(1),
+                contextSentence: z.string().min(1),
+                register: z.preprocess(
+                  normalizeRegister,
+                  z.enum(["standard", "umgangssprache", "bildungssprache"])
+                ),
+              })
+            )
+            .transform((arr) => arr.slice(0, 3))
+        ),
       })
     )
-    .max(4)
-    .optional()
-    .default([]),
-  patternStats: z
-    .array(
+  ),
+  patternStats: z.preprocess(
+    (v) => (Array.isArray(v) ? v : []),
+    z.array(
       z.object({
         patternCode: z.string().min(1),
-        occurrences: z.number().int().min(0).default(0),
-        correctUses: z.number().int().min(0).default(0),
+        occurrences: z.preprocess((v) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0), z.number().int().min(0)),
+        correctUses: z.preprocess((v) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0), z.number().int().min(0)),
       })
     )
-    .optional()
-    .default([]),
+  ),
 });
 
 const RepairVerdictSchema = z.object({
@@ -328,6 +342,11 @@ sessionRoutes.post("/sessions/:id/turn", async (c) => {
       temperature: 0.7,
     });
 
+    const matchedConnectors = detectUsedConnectors(
+      userText,
+      scenario.target_connectors
+    );
+
     const assistantTurn: TranscriptTurn = {
       id: crypto.randomUUID(),
       role: "assistant",
@@ -335,7 +354,8 @@ sessionRoutes.post("/sessions/:id/turn", async (c) => {
       timestamp: new Date().toISOString(),
       recastNoteUk: data.recastNoteUk ?? null,
       hints: data.hints ?? [],
-      targetConnectorUsed: Boolean(data.targetConnectorUsed),
+      targetConnectorUsed: matchedConnectors.length > 0,
+      matchedConnectors,
     };
 
     const fullTranscript = [...nextTranscript, assistantTurn];
@@ -381,7 +401,10 @@ sessionRoutes.post("/sessions/:id/analyze", async (c) => {
     );
   }
 
-  const activePatterns = await getActivePatterns(c.env.DB, userId);
+  const [activePatterns, scenario] = await Promise.all([
+    getActivePatterns(c.env.DB, userId),
+    session.scenario_id ? getScenarioById(c.env.DB, session.scenario_id) : Promise.resolve(null),
+  ]);
   const prompt = buildPostSessionAnalysisPrompt(
     session.phase,
     session.transcript,
@@ -399,7 +422,7 @@ sessionRoutes.post("/sessions/:id/analyze", async (c) => {
         { role: "user", content: prompt },
       ],
       AnalysisResultSchema,
-      { maxTokens: 1400, temperature: 0.3 }
+      { maxTokens: 2000, temperature: 0.3 }
     );
 
     const reviewItems: SelfRepairItem[] = data.repairs.slice(0, 3).map((r) => ({
@@ -412,6 +435,24 @@ sessionRoutes.post("/sessions/:id/analyze", async (c) => {
       repaired: false,
     }));
 
+    // Catch unfinished placeholder sentences ("... weil ...") if AI missed them
+    if (reviewItems.length === 0) {
+      const unfinished = userTurns.find((t) => /(\.{3,}|…)\s*$/.test(t.text.trim()));
+      if (unfinished) {
+        reviewItems.push({
+          id: crypto.randomUUID(),
+          wrongQuote: unfinished.text.trim(),
+          promptUk: "Спробуй договорити це речення повністю до кінця (із дієсловом у потрібному місці).",
+          grammarHint: "закінчене речення (Satzklammer)",
+          targetRight:
+            scenario?.hints?.[0]?.replace(/\s*(\.{3,}|…)\s*$/, " ich noch eine Rückmeldung brauche.") ??
+            unfinished.text.replace(/(\.{3,}|…)\s*$/, "").trim(),
+          patternCode: activePatterns[0]?.code ?? "satzklammer_nebensatz",
+          repaired: false,
+        });
+      }
+    }
+
     const upgrades: UpgradeItem[] = data.upgrades.slice(0, 3).map((u) => ({
       id: crypto.randomUUID(),
       originalPhrase: u.originalPhrase,
@@ -420,6 +461,30 @@ sessionRoutes.post("/sessions/:id/analyze", async (c) => {
       formalVersion: u.formalVersion,
       chunks: u.chunks,
     }));
+
+    // Guarantee Upgrade tab is never blank after completing analysis
+    if (upgrades.length === 0) {
+      const sampleTurn = userTurns[userTurns.length - 1].text;
+      const hintLine =
+        scenario?.hints?.find((h) => !h.includes("...")) ??
+        scenario?.hints?.[0] ??
+        "Ich warte noch auf eine Rückmeldung, weil wir den Termin einhalten müssen.";
+      const conn = scenario?.target_connectors?.[0] ?? "weil";
+      upgrades.push({
+        id: crypto.randomUUID(),
+        originalPhrase: sampleTurn,
+        noteUk: `Спробуй поєднати власну думку з цільовою зв’язкою «${conn}» у природній і діловій формі.`,
+        naturalVersion: hintLine,
+        formalVersion: `Könnten wir das kurz abstimmen, ${conn === "weil" ? "weil wir die Frist einhalten möchten" : "damit alle Bescheid wissen"}?`,
+        chunks: scenario?.target_connectors?.slice(0, 2).map((tc) => ({
+          phraseDe: tc,
+          articleOrPattern: "цільова зв’язка сценарію",
+          translationUk: `активне вживання «${tc}» у репліці`,
+          contextSentence: hintLine,
+          register: "standard" as const,
+        })) ?? [],
+      });
+    }
 
     const nowIso = new Date().toISOString();
     await c.env.DB.prepare(

@@ -321,6 +321,31 @@ export async function putCachedTtsAudio(
   }
 }
 
+/**
+ * Appends MPEG-2 Layer III (24kHz, 32kbps, mono) silent frames (96 bytes / 24ms each)
+ * so mobile/Bluetooth audio stacks never chop off short trailing German words.
+ */
+export function appendMp3SilenceTail(
+  mp3Bytes: Uint8Array,
+  frameCount = 16
+): Uint8Array {
+  const FRAME_SIZE = 96;
+  const tailLength = frameCount * FRAME_SIZE;
+  const out = new Uint8Array(mp3Bytes.byteLength + tailLength);
+  out.set(mp3Bytes, 0);
+
+  for (let i = 0; i < frameCount; i++) {
+    const offset = mp3Bytes.byteLength + i * FRAME_SIZE;
+    // MPEG-2 Layer III, no CRC, 32 kbps, 24000 Hz, mono
+    out[offset] = 0xff;
+    out[offset + 1] = 0xf3;
+    out[offset + 2] = 0x44;
+    out[offset + 3] = 0xc4;
+    // Remaining 92 bytes are already zero-filled digital silence
+  }
+  return out;
+}
+
 export async function callGoogleChirp3Api(
   apiKey: string,
   text: string,
@@ -342,6 +367,7 @@ export async function callGoogleChirp3Api(
         },
         audioConfig: {
           audioEncoding: "MP3",
+          sampleRateHertz: 24000,
           speakingRate: Math.min(1.5, Math.max(0.65, rate)),
         },
       }),
@@ -364,7 +390,7 @@ export async function callGoogleChirp3Api(
       return null;
     }
 
-    return base64ToBytes(json.audioContent);
+    return appendMp3SilenceTail(base64ToBytes(json.audioContent));
   } catch (err) {
     console.error(
       JSON.stringify({

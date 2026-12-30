@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { apiFetch } from "../lib/api";
-import { speakGerman } from "../lib/audio";
+import { preloadGermanAudio, speakGerman } from "../lib/audio";
 import { hapticNotify } from "../lib/telegram";
 import { MicButton } from "../components/MicButton";
 import { SegmentedTabs } from "../components/SegmentedTabs";
@@ -89,6 +89,26 @@ export function FsrsView({ profile, onStatsChanged }: FsrsViewProps) {
   }, [subTab, loadDeck]);
 
   const current = queue[0] ?? null;
+  const nextCard = queue[1] ?? null;
+
+  // Preload current card (+ next phrase) so clicking Reveal / Speaker plays instantly
+  useEffect(() => {
+    if (!current) return;
+    void preloadGermanAudio(current.phrase_de, {
+      voice: profile.tts_voice,
+      rate: profile.speech_rate,
+    });
+    void preloadGermanAudio(current.context_sentence, {
+      voice: profile.tts_voice,
+      rate: profile.speech_rate,
+    });
+    if (nextCard) {
+      void preloadGermanAudio(nextCard.phrase_de, {
+        voice: profile.tts_voice,
+        rate: profile.speech_rate,
+      });
+    }
+  }, [current, nextCard, profile.tts_voice, profile.speech_rate]);
   const doneInSession = Math.max(0, sessionTotal - queue.length);
   const currentIndex = sessionTotal > 0 ? Math.min(sessionTotal, doneInSession + 1) : 0;
   const progressPct =

@@ -171,6 +171,7 @@ export interface TranscriptTurn {
   recastNoteUk?: string | null;
   hints?: string[];
   targetConnectorUsed?: boolean;
+  matchedConnectors?: string[];
 }
 
 export interface SelfRepairItem {
