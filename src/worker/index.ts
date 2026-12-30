@@ -17,6 +17,18 @@ import { handleScheduledReminder, telegramRoutes } from "./routes/telegram";
 
 const app = new Hono<{ Bindings: AppEnv; Variables: AppVariables }>();
 
+// Security headers (allows Telegram Mini App iframe while blocking arbitrary clickjacking)
+app.use("*", async (c, next) => {
+  await next();
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "no-referrer");
+  c.header("Permissions-Policy", "microphone=(self), camera=(), geolocation=()");
+  c.header(
+    "Content-Security-Policy",
+    "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
+  );
+});
+
 // Public health check
 app.get("/api/health", async (c) => {
   let dbOk = false;

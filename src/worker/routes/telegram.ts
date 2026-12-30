@@ -96,16 +96,24 @@ export async function sendTelegramAudio(
 }
 
 telegramRoutes.post("/webhook/telegram", async (c) => {
-  if (c.env.TELEGRAM_WEBHOOK_SECRET) {
-    const secretHeader = c.req.header("X-Telegram-Bot-Api-Secret-Token") ?? "";
-    const ok = await timingSafeEqual(secretHeader, c.env.TELEGRAM_WEBHOOK_SECRET);
-    if (!ok) {
-      return c.json({ error: "Forbidden" }, 403);
-    }
-  }
-
   if (!c.env.TELEGRAM_BOT_TOKEN) {
     return c.json({ ok: true, skipped: "no_bot_token" });
+  }
+
+  // Fail-closed: never accept Telegram webhook updates without a configured secret token
+  if (!c.env.TELEGRAM_WEBHOOK_SECRET) {
+    console.error(
+      JSON.stringify({
+        event: "telegram_webhook_missing_secret",
+      })
+    );
+    return c.json({ error: "Webhook secret is not configured" }, 503);
+  }
+
+  const secretHeader = c.req.header("X-Telegram-Bot-Api-Secret-Token") ?? "";
+  const ok = await timingSafeEqual(secretHeader, c.env.TELEGRAM_WEBHOOK_SECRET);
+  if (!ok) {
+    return c.json({ error: "Forbidden" }, 403);
   }
 
   const update = (await c.req.json().catch(() => null)) as TelegramUpdate | null;

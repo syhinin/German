@@ -2,6 +2,8 @@ import type { MiddlewareHandler } from "hono";
 import type { AppEnv, AppVariables } from "../types";
 
 const encoder = new TextEncoder();
+const MAX_AUTH_FAILURES = 5;
+const LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
 
 export async function sha256Bytes(input: string): Promise<Uint8Array> {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(input));
@@ -136,6 +138,69 @@ export function getAuthMode(env: AppEnv): AppVariables["authMode"] {
   return "open-dev";
 }
 
+async function checkLockout(
+  db: D1Database,
+  ipHash: string
+): Promise<{ locked: boolean; retryAfterSec: number }> {
+  try {
+    const row = await db
+      .prepare("SELECT locked_until FROM auth_lockouts WHERE ip_hash = ?")
+      .bind(ipHash)
+      .first<{ locked_until: string | null }>();
+    if (!row?.locked_until) return { locked: false, retryAfterSec: 0 };
+    const lockedMs = new Date(row.locked_until).getTime() - Date.now();
+    if (lockedMs > 0) {
+      return { locked: true, retryAfterSec: Math.ceil(lockedMs / 1000) };
+    }
+    return { locked: false, retryAfterSec: 0 };
+  } catch {
+    return { locked: false, retryAfterSec: 0 };
+  }
+}
+
+async function recordFailure(db: D1Database, ipHash: string): Promise<void> {
+  try {
+    const row = await db
+      .prepare("SELECT failures, locked_until FROM auth_lockouts WHERE ip_hash = ?")
+      .bind(ipHash)
+      .first<{ failures: number; locked_until: string | null }>();
+
+    const expired =
+      row?.locked_until && new Date(row.locked_until).getTime() <= Date.now();
+    const failures = (expired ? 0 : row?.failures ?? 0) + 1;
+    const lockedUntil =
+      failures >= MAX_AUTH_FAILURES
+        ? new Date(Date.now() + LOCKOUT_MS).toISOString()
+        : null;
+    const nowIso = new Date().toISOString();
+
+    await db
+      .prepare(
+        `INSERT INTO auth_lockouts (ip_hash, failures, locked_until, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(ip_hash) DO UPDATE SET
+           failures = excluded.failures,
+           locked_until = excluded.locked_until,
+           updated_at = excluded.updated_at`
+      )
+      .bind(ipHash, failures, lockedUntil, nowIso)
+      .run();
+  } catch {
+    // Do not crash auth handler if table is missing in isolated unit tests
+  }
+}
+
+async function clearLockout(db: D1Database, ipHash: string): Promise<void> {
+  try {
+    await db
+      .prepare("DELETE FROM auth_lockouts WHERE ip_hash = ?")
+      .bind(ipHash)
+      .run();
+  } catch {
+    // ignore
+  }
+}
+
 export const authMiddleware: MiddlewareHandler<{
   Bindings: AppEnv;
   Variables: AppVariables;
@@ -149,6 +214,27 @@ export const authMiddleware: MiddlewareHandler<{
     return;
   }
 
+  const clientIp =
+    c.req.header("CF-Connecting-IP") ??
+    c.req.header("X-Forwarded-For")?.split(",")[0]?.trim() ??
+    "unknown";
+  const ipHash = await sha256Hex(clientIp);
+
+  // Check D1 brute-force lockout before validating credentials
+  const lock = await checkLockout(c.env.DB, ipHash);
+  if (lock.locked) {
+    c.header("Retry-After", String(lock.retryAfterSec));
+    return c.json(
+      {
+        error: `Забагато невдалих спроб входу. Повтори через ${Math.ceil(
+          lock.retryAfterSec / 60
+        )} хв.`,
+        code: "TOO_MANY_ATTEMPTS",
+      },
+      429
+    );
+  }
+
   // 1) Try Telegram Mini App initData
   const initData = c.req.header("X-Telegram-Init-Data");
   if (initData && c.env.TELEGRAM_BOT_TOKEN) {
@@ -156,6 +242,7 @@ export const authMiddleware: MiddlewareHandler<{
       allowedUserId: c.env.ALLOWED_TELEGRAM_USER_ID || undefined,
     });
     if (result.valid) {
+      await clearLockout(c.env.DB, ipHash);
       c.set("authenticatedVia", "telegram");
       c.set("telegramUserId", result.userId);
       await next();
@@ -172,10 +259,18 @@ export const authMiddleware: MiddlewareHandler<{
       : undefined;
     const candidate = headerPin || bearerToken;
     if (candidate && (await timingSafeEqual(candidate, c.env.APP_ACCESS_KEY))) {
+      await clearLockout(c.env.DB, ipHash);
       c.set("authenticatedVia", "pin");
       await next();
       return;
     }
+
+    // Only count failed attempts when credentials were actually supplied
+    if (candidate || initData) {
+      await recordFailure(c.env.DB, ipHash);
+    }
+  } else if (initData) {
+    await recordFailure(c.env.DB, ipHash);
   }
 
   return c.json(
