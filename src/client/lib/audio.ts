@@ -114,6 +114,31 @@ export function stopSpeaking(): void {
   }
 }
 
+let ttsNoticeListener: ((message: string) => void) | null = null;
+export function onTtsNotice(cb: (message: string) => void): () => void {
+  ttsNoticeListener = cb;
+  return () => {
+    if (ttsNoticeListener === cb) ttsNoticeListener = null;
+  };
+}
+
+function scoreGermanBrowserVoice(voice: SpeechSynthesisVoice, targetLang: string): number {
+  const lang = voice.lang.toLowerCase();
+  if (!lang.startsWith("de")) return -1;
+  let score = lang === targetLang.toLowerCase() ? 10 : 5;
+  const name = voice.name.toLowerCase();
+  if (name.includes("natural")) score += 40;
+  if (name.includes("online")) score += 30;
+  if (name.includes("google deutsch")) score += 28;
+  if (name.includes("enhanced") || name.includes("premium")) score += 25;
+  if (name.includes("siri")) score += 20;
+  if (name.includes("anna") || name.includes("helena") || name.includes("katja") || name.includes("conrad")) {
+    score += 12;
+  }
+  if (!voice.localService) score += 8;
+  return score;
+}
+
 function speakWithBrowser(text: string, lang: string, rate: number): void {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
   window.speechSynthesis.cancel();
@@ -122,10 +147,12 @@ function speakWithBrowser(text: string, lang: string, rate: number): void {
   utter.rate = Math.min(1.3, Math.max(0.7, rate));
 
   const voices = window.speechSynthesis.getVoices();
-  const exact = voices.find((v) => v.lang.toLowerCase() === lang.toLowerCase());
-  const german = voices.find((v) => v.lang.toLowerCase().startsWith("de"));
-  if (exact) utter.voice = exact;
-  else if (german) utter.voice = german;
+  const best = voices
+    .map((v) => ({ v, score: scoreGermanBrowserVoice(v, lang) }))
+    .filter((item) => item.score >= 0)
+    .sort((a, b) => b.score - a.score)[0]?.v;
+
+  if (best) utter.voice = best;
 
   window.speechSynthesis.speak(utter);
 }
@@ -133,7 +160,7 @@ function speakWithBrowser(text: string, lang: string, rate: number): void {
 export async function speakGerman(
   text: string,
   options?: { voice?: TtsVoice; rate?: number }
-): Promise<"azure" | "browser"> {
+): Promise<"google" | "azure" | "browser" | "limit_reached"> {
   stopSpeaking();
   try {
     const res = await fetch("/api/voice/tts", {
@@ -150,6 +177,7 @@ export async function speakGerman(
     });
 
     const contentType = res.headers.get("content-type") ?? "";
+    const ttsModeHeader = res.headers.get("x-tts-mode") ?? "";
     if (res.ok && contentType.includes("audio/")) {
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -158,16 +186,18 @@ export async function speakGerman(
       audio.onended = () => URL.revokeObjectURL(url);
       audio.onerror = () => URL.revokeObjectURL(url);
       await audio.play();
-      return "azure";
+      return ttsModeHeader.startsWith("google") ? "google" : "azure";
     }
 
     if (res.ok) {
-      const data = (await res.json()) as {
-        mode: "browser_tts";
-        text: string;
-        lang: string;
-        rate: number;
-      };
+      const data = (await res.json()) as
+        | { mode: "browser_tts"; text: string; lang: string; rate: number }
+        | { mode: "limit_reached"; text: string; lang: string; rate: number; messageUk: string };
+      if (data.mode === "limit_reached") {
+        ttsNoticeListener?.(data.messageUk);
+        speakWithBrowser(data.text, data.lang, data.rate);
+        return "limit_reached";
+      }
       speakWithBrowser(data.text, data.lang, data.rate);
       return "browser";
     }

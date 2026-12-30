@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { AppEnv, AppVariables } from "../types";
 import { AiServiceError, synthesizeSpeech, transcribeAudio } from "../lib/ai";
 import { getUserProfile } from "../lib/db-helpers";
+import { getTtsUsage } from "../lib/tts-google";
+import { ALL_TTS_VOICE_IDS } from "../../shared/types";
 
 export const voiceRoutes = new Hono<{
   Bindings: AppEnv;
@@ -58,11 +60,17 @@ voiceRoutes.post("/voice/stt", async (c) => {
 });
 
 const TtsRequestSchema = z.object({
-  text: z.string().min(1).max(1200),
-  voice: z
-    .enum(["de-DE-KatjaNeural", "de-AT-IngridNeural", "de-CH-LeniNeural"])
-    .optional(),
+  text: z.string().min(1).max(4000),
+  voice: z.enum(ALL_TTS_VOICE_IDS).optional(),
   rate: z.number().min(0.7).max(1.4).optional(),
+});
+
+voiceRoutes.get("/voice/usage", async (c) => {
+  const usage = await getTtsUsage(c.env.DB);
+  return c.json({
+    googleTtsConfigured: Boolean(c.env.GOOGLE_TTS_API_KEY),
+    usage,
+  });
 });
 
 voiceRoutes.post("/voice/tts", async (c) => {
@@ -82,7 +90,7 @@ voiceRoutes.post("/voice/tts", async (c) => {
       headers: {
         "Content-Type": result.contentType,
         "Cache-Control": "private, max-age=86400",
-        "X-TTS-Mode": result.cached ? "azure-cached" : "azure-live",
+        "X-TTS-Mode": `${result.provider}-${result.cached ? "cached" : "live"}`,
       },
     });
   }

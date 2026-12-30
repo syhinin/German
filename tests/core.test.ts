@@ -15,6 +15,13 @@ import {
   parseInviteCodeFromStart,
 } from "../src/worker/routes/telegram";
 import { estimateTimelineMonths } from "../src/client/lib/tutorial-data";
+import {
+  base64ToBytes,
+  buildTtsCacheKey,
+  countTtsChars,
+  reserveTtsChars,
+  resolveGoogleChirpVoice,
+} from "../src/worker/lib/tts-google";
 import type { FsrsCard } from "../src/shared/types";
 
 function makeCard(overrides: Partial<FsrsCard> = {}): FsrsCard {
@@ -356,5 +363,121 @@ describe("Interactive tutorial timeline estimator", () => {
   it("adapts milestone label to current phase", () => {
     expect(estimateTimelineMonths(6, true, 1).nextMilestoneLabel).toBe("B2");
     expect(estimateTimelineMonths(6, true, 2).nextMilestoneLabel).toBe("C1");
+  });
+});
+
+function createMockUsageDb(initialUsed: number, limit: number) {
+  let charsUsed = initialUsed;
+  let warned80 = 0;
+  let warned100 = 0;
+
+  return {
+    prepare(sql: string) {
+      const execFirst = async <T>(): Promise<T> => {
+        if (sql.includes("FROM tts_monthly_usage")) {
+          return { chars_used: charsUsed, chars_limit: limit } as T;
+        }
+        return { cnt: 0, total: 0 } as T;
+      };
+      return {
+        first: execFirst,
+        bind(...args: unknown[]) {
+          return {
+            async run() {
+              if (sql.includes("INSERT OR IGNORE INTO tts_monthly_usage")) {
+                return { meta: { changes: 0 } };
+              }
+              if (sql.includes("chars_used = chars_used + ?")) {
+                const delta = Number(args[0]);
+                if (charsUsed + delta <= limit) {
+                  charsUsed += delta;
+                  return { meta: { changes: 1 } };
+                }
+                return { meta: { changes: 0 } };
+              }
+              if (sql.includes("warned_100 = 1")) {
+                if (warned100 === 0) {
+                  warned100 = 1;
+                  return { meta: { changes: 1 } };
+                }
+                return { meta: { changes: 0 } };
+              }
+              if (sql.includes("warned_80 = 1")) {
+                if (warned80 === 0) {
+                  warned80 = 1;
+                  return { meta: { changes: 1 } };
+                }
+                return { meta: { changes: 0 } };
+              }
+              return { meta: { changes: 0 } };
+            },
+            first: execFirst,
+          };
+        },
+      };
+    },
+  } as unknown as D1Database;
+}
+
+describe("Google Cloud Chirp 3 HD TTS guard & helpers", () => {
+  it("counts logical Unicode characters including umlauts and eszett", () => {
+    expect(countTtsChars("Größe")).toBe(5);
+    expect(countTtsChars("üäöß!")).toBe(5);
+    expect(countTtsChars("😀")).toBe(1);
+  });
+
+  it("maps legacy Azure D-A-CH voices to Chirp 3 HD German voices", () => {
+    expect(resolveGoogleChirpVoice("de-DE-Chirp3-HD-Fenrir")).toBe(
+      "de-DE-Chirp3-HD-Fenrir"
+    );
+    expect(resolveGoogleChirpVoice("de-DE-KatjaNeural")).toBe(
+      "de-DE-Chirp3-HD-Aoede"
+    );
+    expect(resolveGoogleChirpVoice("de-AT-IngridNeural")).toBe(
+      "de-DE-Chirp3-HD-Despina"
+    );
+    expect(resolveGoogleChirpVoice("de-CH-LeniNeural")).toBe(
+      "de-DE-Chirp3-HD-Charon"
+    );
+  });
+
+  it("builds deterministic normalized cache keys", async () => {
+    const k1 = await buildTtsCacheKey("google", "de-DE-Chirp3-HD-Aoede", 0.9, "Hallo   Welt");
+    const k2 = await buildTtsCacheKey("google", "de-DE-Chirp3-HD-Aoede", 0.9, "  Hallo Welt ");
+    const k3 = await buildTtsCacheKey("google", "de-DE-Chirp3-HD-Charon", 0.9, "Hallo Welt");
+    expect(k1).toBe(k2);
+    expect(k1).not.toBe(k3);
+  });
+
+  it("decodes base64 audio bytes accurately", () => {
+    const bytes = base64ToBytes(btoa("MP3DATA"));
+    expect(new TextDecoder().decode(bytes)).toBe("MP3DATA");
+  });
+
+  it("enforces monthly hard cap and fires 80% and 100% alerts exactly once", async () => {
+    const db = createMockUsageDb(700_000, 900_000);
+    const now = new Date("2026-12-30T09:00:00Z");
+
+    // Crosses 80% (720,000) -> allowed, crossed80 = true
+    const r1 = await reserveTtsChars(db, 30_000, now, 900_000);
+    expect(r1.allowed).toBe(true);
+    expect(r1.crossed80).toBe(true);
+    expect(r1.crossed100).toBe(false);
+
+    // Still under 900,000 -> allowed, crossed80 = false (already alerted)
+    const r2 = await reserveTtsChars(db, 100_000, now, 900_000);
+    expect(r2.allowed).toBe(true);
+    expect(r2.crossed80).toBe(false);
+
+    // Would exceed 900,000 (830,000 + 80,000 = 910,000) -> BLOCKED, crossed100 = true
+    const r3 = await reserveTtsChars(db, 80_000, now, 900_000);
+    expect(r3.allowed).toBe(false);
+    expect(r3.crossed100).toBe(true);
+    expect(r3.usage.limitReached).toBe(true);
+
+    // Subsequent blocked request does not re-fire 100% alert
+    const r4 = await reserveTtsChars(db, 75_000, now, 900_000);
+    expect(r4.allowed).toBe(false);
+    expect(r4.crossed100).toBe(false);
   });
 });

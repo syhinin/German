@@ -4,6 +4,7 @@ export interface OptionalSecrets {
   TELEGRAM_WEBHOOK_SECRET?: string;
   ALLOWED_TELEGRAM_USER_ID?: string;
   APP_PUBLIC_URL?: string;
+  GOOGLE_TTS_API_KEY?: string;
   AZURE_SPEECH_KEY?: string;
   AZURE_SPEECH_REGION?: string;
   AUDIO_BUCKET?: R2Bucket;

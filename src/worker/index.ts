@@ -3,6 +3,7 @@ import type { AppEnv, AppVariables } from "./types";
 import type { HealthPayload } from "../shared/types";
 import { authMiddleware, getAuthMode } from "./middleware/auth";
 import { ensureSeeded } from "./lib/seed";
+import { getTtsUsage } from "./lib/tts-google";
 import { todayRoutes } from "./routes/today";
 import { sessionRoutes } from "./routes/sessions";
 import { voiceRoutes } from "./routes/voice";
@@ -45,13 +46,17 @@ app.get("/api/health", async (c) => {
     );
   }
 
+  const ttsUsage = dbOk ? await getTtsUsage(c.env.DB) : undefined;
+
   const payload: HealthPayload = {
     ok: dbOk,
     authMode: getAuthMode(c.env),
     dbOk,
     aiBound: Boolean(c.env.AI),
+    googleTtsConfigured: Boolean(c.env.GOOGLE_TTS_API_KEY),
     azureTtsConfigured: Boolean(c.env.AZURE_SPEECH_KEY && c.env.AZURE_SPEECH_REGION),
     telegramConfigured: Boolean(c.env.TELEGRAM_BOT_TOKEN),
+    ttsUsage,
     timestamp: new Date().toISOString(),
   };
 

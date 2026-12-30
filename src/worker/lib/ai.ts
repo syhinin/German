@@ -1,7 +1,18 @@
 import { z } from "zod";
 import type { AppEnv } from "../types";
+import type { TtsUsagePayload } from "../../shared/types";
 import { sha256Hex } from "../middleware/auth";
 import { stripJsonFences } from "./bridge-schema";
+import {
+  buildTtsCacheKey,
+  callGoogleChirp3Api,
+  countTtsChars,
+  getCachedTtsAudio,
+  putCachedTtsAudio,
+  refundTtsChars,
+  reserveTtsChars,
+  resolveGoogleChirpVoice,
+} from "./tts-google";
 
 const PRIMARY_LLM = "@cf/google/gemma-4-26b-a4b-it";
 const FALLBACK_LLM = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -220,25 +231,151 @@ function voiceToLang(voice: string): string {
 }
 
 export type TtsResponse =
-  | { mode: "audio"; audio: ArrayBuffer; contentType: string; cached: boolean }
+  | {
+      mode: "audio";
+      audio: ArrayBuffer;
+      contentType: string;
+      cached: boolean;
+      provider: "google" | "azure";
+    }
+  | {
+      mode: "limit_reached";
+      text: string;
+      lang: string;
+      rate: number;
+      messageUk: string;
+      usage: TtsUsagePayload;
+    }
   | { mode: "browser_tts"; text: string; lang: string; rate: number };
+
+async function notifyOwnerTtsAlert(env: AppEnv, text: string): Promise<void> {
+  if (!env.TELEGRAM_BOT_TOKEN) return;
+  try {
+    const owner = await env.DB.prepare(
+      "SELECT telegram_chat_id FROM user_profile WHERE id = 'owner'"
+    ).first<{ telegram_chat_id: string | null }>();
+    if (!owner?.telegram_chat_id) return;
+
+    await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: owner.telegram_chat_id,
+        text,
+        parse_mode: "HTML",
+      }),
+    });
+  } catch {
+    // non-fatal alert failure
+  }
+}
 
 export async function synthesizeSpeech(
   env: AppEnv,
   text: string,
-  voice = "de-DE-KatjaNeural",
+  voice = "de-DE-Chirp3-HD-Aoede",
   rate = 0.95
 ): Promise<TtsResponse> {
   const safeRate = Math.min(1.4, Math.max(0.7, rate));
   const lang = voiceToLang(voice);
 
+  // 1) Google Cloud Chirp 3: HD with D1 shared cache & strict 900,000 chars/month guard
+  if (env.GOOGLE_TTS_API_KEY) {
+    const googleVoice = resolveGoogleChirpVoice(voice);
+    const cacheKey = await buildTtsCacheKey("google", googleVoice, safeRate, text);
+
+    // Cache hits consume 0 chars and keep working even if monthly free quota is reached
+    const cached = await getCachedTtsAudio(env.DB, cacheKey);
+    if (cached) {
+      return {
+        mode: "audio",
+        audio: cached.data.buffer.slice(
+          cached.data.byteOffset,
+          cached.data.byteOffset + cached.data.byteLength
+        ) as ArrayBuffer,
+        contentType: cached.contentType,
+        cached: true,
+        provider: "google",
+      };
+    }
+
+    const charCount = countTtsChars(text);
+    const reservation = await reserveTtsChars(env.DB, charCount);
+
+    if (!reservation.allowed) {
+      if (reservation.crossed100) {
+        await notifyOwnerTtsAlert(
+          env,
+          `⚠️ <b>Google TTS: місячний ліміт вичерпано</b>\n` +
+            `Використано: <b>${reservation.usage.usedChars.toLocaleString("uk-UA")} / ${reservation.usage.limitChars.toLocaleString("uk-UA")}</b> символів.\n` +
+            `Нові виклики Google API заблоковано до 1-го числа (0 списань). Увімкнено резервний Browser TTS; кешовані фрази продовжують працювати.`
+        );
+      }
+      return {
+        mode: "limit_reached",
+        text,
+        lang,
+        rate: safeRate,
+        messageUk:
+          "Місячний безкоштовний ліміт Google TTS вичерпано (900 000 симв.). До 1-го числа працює резервне озвучення браузера.",
+        usage: reservation.usage,
+      };
+    }
+
+    if (reservation.crossed80) {
+      await notifyOwnerTtsAlert(
+        env,
+        `ℹ️ <b>Google TTS: використано 80% місячного ліміту</b>\n` +
+          `Поточно: <b>${reservation.usage.usedChars.toLocaleString("uk-UA")} / ${reservation.usage.limitChars.toLocaleString("uk-UA")}</b> символів (${reservation.usage.pct}%).\n` +
+          `На 900 000 симв. Google API автоматично зупиниться (безкоштовний ліміт Google — 1 000 000).`
+      );
+    }
+
+    const mp3Bytes = await callGoogleChirp3Api(
+      env.GOOGLE_TTS_API_KEY,
+      text,
+      googleVoice,
+      safeRate
+    );
+
+    if (mp3Bytes) {
+      await putCachedTtsAudio(env.DB, {
+        cacheKey,
+        provider: "google",
+        voiceName: googleVoice,
+        speakingRate: safeRate,
+        charCount,
+        contentType: "audio/mpeg",
+        data: mp3Bytes,
+      });
+
+      return {
+        mode: "audio",
+        audio: mp3Bytes.buffer.slice(
+          mp3Bytes.byteOffset,
+          mp3Bytes.byteOffset + mp3Bytes.byteLength
+        ) as ArrayBuffer,
+        contentType: "audio/mpeg",
+        cached: false,
+        provider: "google",
+      };
+    }
+
+    // Google HTTP error: refund reserved chars immediately
+    await refundTtsChars(env.DB, charCount);
+  }
+
+  // 2) Optional Azure TTS fallback
   if (!env.AZURE_SPEECH_KEY || !env.AZURE_SPEECH_REGION) {
     return { mode: "browser_tts", text, lang, rate: safeRate };
   }
 
+  const azureVoice = voice.startsWith("de-DE-Chirp3-HD-")
+    ? "de-DE-KatjaNeural"
+    : voice;
   const ratePct = Math.round((safeRate - 1) * 100);
   const rateAttr = ratePct >= 0 ? `+${ratePct}%` : `${ratePct}%`;
-  const cacheKey = `tts-cache/${await sha256Hex(`${voice}|${rateAttr}|${text}`)}.mp3`;
+  const cacheKey = `tts-cache/${await sha256Hex(`${azureVoice}|${rateAttr}|${text}`)}.mp3`;
 
   if (env.AUDIO_BUCKET) {
     const cached = await env.AUDIO_BUCKET.get(cacheKey);
@@ -248,12 +385,13 @@ export async function synthesizeSpeech(
         audio: await cached.arrayBuffer(),
         contentType: "audio/mpeg",
         cached: true,
+        provider: "azure",
       };
     }
   }
 
   const ssml = `<speak version="1.0" xml:lang="${lang}"><voice name="${escapeXml(
-    voice
+    azureVoice
   )}"><prosody rate="${rateAttr}">${escapeXml(text)}</prosody></voice></speak>`;
 
   const endpoint = `https://${env.AZURE_SPEECH_REGION}.tts.speech.microsoft.com/cognitiveservices/v1`;
@@ -285,5 +423,11 @@ export async function synthesizeSpeech(
     });
   }
 
-  return { mode: "audio", audio, contentType: "audio/mpeg", cached: false };
+  return {
+    mode: "audio",
+    audio,
+    contentType: "audio/mpeg",
+    cached: false,
+    provider: "azure",
+  };
 }

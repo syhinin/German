@@ -777,17 +777,24 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
 
       {/* Infrastructure Status */}
       {health && (
-        <section className="card p-4 sm:p-5">
-          <h3 className="text-muted mb-3 text-xs font-semibold uppercase tracking-wider">
+        <section className="card space-y-4 p-4 sm:p-5">
+          <h3 className="text-muted text-xs font-semibold uppercase tracking-wider">
             Статус бекенду (Cloudflare Free Tier)
           </h3>
           <div className="grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-4">
             <StatusBadge label="D1 SQLite" ok={health.dbOk} />
             <StatusBadge label="Workers AI" ok={health.aiBound} />
             <StatusBadge
-              label="Azure TTS"
-              ok={health.azureTtsConfigured}
-              fallback="Browser TTS"
+              label="Google Chirp 3 HD"
+              ok={Boolean(health.googleTtsConfigured && !health.ttsUsage?.limitReached)}
+              danger={Boolean(health.googleTtsConfigured && health.ttsUsage?.limitReached)}
+              fallback={
+                health.googleTtsConfigured && health.ttsUsage?.limitReached
+                  ? "Ліміт вичерпано"
+                  : health.azureTtsConfigured
+                  ? "Azure TTS"
+                  : "Browser TTS"
+              }
             />
             <StatusBadge
               label="Telegram Bot"
@@ -795,6 +802,57 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
               fallback="Опціонально"
             />
           </div>
+
+          {health.ttsUsage && (
+            <div className="card-subtle space-y-2 p-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                  Безкоштовний ліміт озвучення ({health.ttsUsage.month})
+                </span>
+                <span
+                  className="font-bold tabular-nums"
+                  style={{
+                    color: health.ttsUsage.limitReached
+                      ? "var(--danger-text)"
+                      : health.ttsUsage.pct >= 80
+                      ? "var(--warning-text)"
+                      : "var(--success-text)",
+                  }}
+                >
+                  {health.ttsUsage.usedChars.toLocaleString("uk-UA")} /{" "}
+                  {health.ttsUsage.limitChars.toLocaleString("uk-UA")} симв. (
+                  {health.ttsUsage.pct}%)
+                </span>
+              </div>
+              <div
+                className="h-2 w-full overflow-hidden rounded-full"
+                style={{ backgroundColor: "var(--bg-card)" }}
+              >
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${Math.min(100, health.ttsUsage.pct)}%`,
+                    backgroundColor: health.ttsUsage.limitReached
+                      ? "var(--danger-solid)"
+                      : health.ttsUsage.pct >= 80
+                      ? "var(--warning-solid)"
+                      : "var(--success-solid)",
+                  }}
+                />
+              </div>
+              <div className="text-muted flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span>
+                  Спільний кеш D1: {health.ttsUsage.cachedItems} фраз (
+                  {(health.ttsUsage.cacheBytes / 1024 / 1024).toFixed(2)} МБ)
+                </span>
+                <span>
+                  {health.ttsUsage.limitReached
+                    ? "До 1-го числа працює резервний Browser TTS (0 списань)."
+                    : "На 900 000 симв. Google API автоматично зупиниться (буфер 10% до 1M)."}
+                </span>
+              </div>
+            </div>
+          )}
         </section>
       )}
     </div>
@@ -804,26 +862,47 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
 function StatusBadge({
   label,
   ok,
+  danger = false,
   fallback = "Не підключено",
 }: {
   label: string;
   ok: boolean;
+  danger?: boolean;
   fallback?: string;
 }) {
+  const bg = danger
+    ? "var(--danger-bg)"
+    : ok
+    ? "var(--success-bg)"
+    : "var(--warning-bg)";
+  const border = danger
+    ? "var(--danger-border)"
+    : ok
+    ? "var(--success-border)"
+    : "var(--warning-border)";
+  const dot = danger
+    ? "var(--danger-solid)"
+    : ok
+    ? "var(--success-solid)"
+    : "var(--warning-solid)";
+  const text = danger
+    ? "var(--danger-text)"
+    : ok
+    ? "var(--success-text)"
+    : "var(--warning-text)";
+
   return (
     <div
       className="rounded-xl p-3"
       style={{
-        backgroundColor: ok ? "var(--success-bg)" : "var(--warning-bg)",
-        border: `1px solid ${ok ? "var(--success-border)" : "var(--warning-border)"}`,
+        backgroundColor: bg,
+        border: `1px solid ${border}`,
       }}
     >
       <div className="flex items-center gap-1.5">
         <span
           className="h-2 w-2 rounded-full"
-          style={{
-            backgroundColor: ok ? "var(--success-solid)" : "var(--warning-solid)",
-          }}
+          style={{ backgroundColor: dot }}
         />
         <span
           className="text-[11px] font-semibold"
@@ -832,10 +911,7 @@ function StatusBadge({
           {label}
         </span>
       </div>
-      <div
-        className="mt-1 text-xs font-bold"
-        style={{ color: ok ? "var(--success-text)" : "var(--warning-text)" }}
-      >
+      <div className="mt-1 text-xs font-bold" style={{ color: text }}>
         {ok ? "Активно" : fallback}
       </div>
     </div>

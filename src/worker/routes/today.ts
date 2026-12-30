@@ -1,7 +1,12 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv, AppVariables } from "../types";
-import type { DayRhythmItem, Phase, TodayPayload } from "../../shared/types";
+import {
+  ALL_TTS_VOICE_IDS,
+  type DayRhythmItem,
+  type Phase,
+  type TodayPayload,
+} from "../../shared/types";
 import {
   getActivePatterns,
   getAllScenariosForPhase,
@@ -103,6 +108,7 @@ todayRoutes.get("/today", async (c) => {
     session,
     aiStatus: {
       aiBound: Boolean(c.env.AI),
+      googleTtsConfigured: Boolean(c.env.GOOGLE_TTS_API_KEY),
       azureTtsConfigured: Boolean(c.env.AZURE_SPEECH_KEY && c.env.AZURE_SPEECH_REGION),
       telegramConfigured: Boolean(c.env.TELEGRAM_BOT_TOKEN),
     },
@@ -120,9 +126,7 @@ const ProfilePatchSchema = z.object({
   show_hints: z.boolean().optional(),
   interests: z.array(z.string().min(1).max(60)).min(1).max(8).optional(),
   weekly_goal: z.number().int().min(3).max(7).optional(),
-  tts_voice: z
-    .enum(["de-DE-KatjaNeural", "de-AT-IngridNeural", "de-CH-LeniNeural"])
-    .optional(),
+  tts_voice: z.enum(ALL_TTS_VOICE_IDS).optional(),
 });
 
 todayRoutes.patch("/profile", async (c) => {

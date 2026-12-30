@@ -12,6 +12,7 @@ import {
   Sun,
 } from "lucide-react";
 import { apiFetch, onUnauthorized, setStoredPin } from "./lib/api";
+import { onTtsNotice } from "./lib/audio";
 import {
   getInitialTheme,
   isInsideTelegram,
@@ -57,6 +58,7 @@ export function App() {
   const [needsAuth, setNeedsAuth] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [ttsNotice, setTtsNotice] = useState<string | null>(null);
   const [showTutorial, setShowTutorial] = useState(false);
   const [tutorialCheckedFor, setTutorialCheckedFor] = useState<string | null>(null);
 
@@ -79,7 +81,9 @@ export function App() {
 
   useEffect(() => {
     onUnauthorized(() => setNeedsAuth(true));
+    const unsubscribeTts = onTtsNotice((msg) => setTtsNotice(msg));
     void loadToday();
+    return unsubscribeTts;
   }, [loadToday]);
 
   useEffect(() => {
@@ -280,6 +284,20 @@ export function App() {
           </button>
         </div>
       </header>
+
+      {ttsNotice && (
+        <div className="badge-warning mb-4 flex items-start justify-between gap-3 rounded-xl px-3.5 py-2.5 text-xs font-medium">
+          <span>{ttsNotice}</span>
+          <button
+            type="button"
+            onClick={() => setTtsNotice(null)}
+            className="shrink-0 font-bold opacity-75 hover:opacity-100"
+            aria-label="Закрити сповіщення"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="badge-danger mb-4 rounded-xl px-3.5 py-2.5 text-xs font-medium">

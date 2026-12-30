@@ -2,7 +2,17 @@ export type Phase = 0 | 1 | 2;
 export type TargetExam = "universal" | "goethe" | "telc";
 export type SessionMode = "20+10" | "15+15" | "30";
 export type SplitPart = "full" | "evening" | "morning";
-export type TtsVoice = "de-DE-KatjaNeural" | "de-AT-IngridNeural" | "de-CH-LeniNeural";
+export const ALL_TTS_VOICE_IDS = [
+  "de-DE-Chirp3-HD-Aoede",
+  "de-DE-Chirp3-HD-Despina",
+  "de-DE-Chirp3-HD-Charon",
+  "de-DE-Chirp3-HD-Fenrir",
+  "de-DE-KatjaNeural",
+  "de-AT-IngridNeural",
+  "de-CH-LeniNeural",
+] as const;
+
+export type TtsVoice = (typeof ALL_TTS_VOICE_IDS)[number];
 export type DachAccent = "de-DE" | "de-AT" | "de-CH";
 
 export interface UserProfile {
@@ -202,6 +212,7 @@ export interface TodayPayload {
   session: StudySession | null;
   aiStatus: {
     aiBound: boolean;
+    googleTtsConfigured: boolean;
     azureTtsConfigured: boolean;
     telegramConfigured: boolean;
   };
@@ -216,13 +227,25 @@ export interface ContentPackSummary {
   imported_at: string;
 }
 
+export interface TtsUsagePayload {
+  month: string;
+  usedChars: number;
+  limitChars: number;
+  pct: number;
+  limitReached: boolean;
+  cachedItems: number;
+  cacheBytes: number;
+}
+
 export interface HealthPayload {
   ok: boolean;
   authMode: "telegram-or-pin" | "pin" | "telegram" | "open-dev";
   dbOk: boolean;
   aiBound: boolean;
+  googleTtsConfigured: boolean;
   azureTtsConfigured: boolean;
   telegramConfigured: boolean;
+  ttsUsage?: TtsUsagePayload;
   timestamp: string;
 }
 
@@ -383,9 +406,13 @@ export const DAY_NAMES_UK: Record<number, string> = {
 };
 
 export const TTS_VOICES: { id: TtsVoice; label: string; region: DachAccent }[] = [
-  { id: "de-DE-KatjaNeural", label: "Німеччина (Katja)", region: "de-DE" },
-  { id: "de-AT-IngridNeural", label: "Австрія (Ingrid)", region: "de-AT" },
-  { id: "de-CH-LeniNeural", label: "Швейцарія (Leni)", region: "de-CH" },
+  { id: "de-DE-Chirp3-HD-Aoede", label: "Chirp 3 HD · Aoede (жіночий, природний)", region: "de-DE" },
+  { id: "de-DE-Chirp3-HD-Despina", label: "Chirp 3 HD · Despina (жіночий, дикторський)", region: "de-DE" },
+  { id: "de-DE-Chirp3-HD-Charon", label: "Chirp 3 HD · Charon (чоловічий, подкаст)", region: "de-DE" },
+  { id: "de-DE-Chirp3-HD-Fenrir", label: "Chirp 3 HD · Fenrir (чоловічий, виразний)", region: "de-DE" },
+  { id: "de-DE-KatjaNeural", label: "Німеччина · Katja (сумісний)", region: "de-DE" },
+  { id: "de-AT-IngridNeural", label: "Австрія · Ingrid (сумісний)", region: "de-AT" },
+  { id: "de-CH-LeniNeural", label: "Швейцарія · Leni (сумісний)", region: "de-CH" },
 ];
 
 export const ACCENT_TO_VOICE: Record<DachAccent, TtsVoice> = {
