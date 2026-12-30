@@ -291,20 +291,22 @@ export function FsrsView({ profile, onStatsChanged }: FsrsViewProps) {
                     className="flex items-center gap-2.5 px-5 py-4"
                     style={{ borderTop: "1px solid var(--border-subtle)" }}
                   >
-                    <MicButton
-                      compact
-                      label="Вимовити вголос"
-                      onError={setError}
-                      onTranscript={(text) => setSpokenAttempt(text)}
-                    />
                     <button
                       type="button"
                       onClick={handleReveal}
-                      className="btn-primary flex flex-1 items-center justify-center gap-2 py-3 text-sm font-semibold"
+                      aria-label="Показати відповідь"
+                      className="btn-secondary inline-flex shrink-0 items-center justify-center gap-1.5 px-3.5 py-3 text-xs font-semibold sm:text-sm"
                     >
                       <Eye className="h-4 w-4" />
-                      Показати відповідь
+                      <span className="sm:hidden">Відповідь</span>
+                      <span className="hidden sm:inline">Показати відповідь</span>
                     </button>
+                    <MicButton
+                      label="Вимовити вголос"
+                      className="flex-1 py-3"
+                      onError={setError}
+                      onTranscript={(text) => setSpokenAttempt(text)}
+                    />
                   </div>
                 </>
               ) : (

@@ -9,6 +9,7 @@ interface MicButtonProps {
   disabled?: boolean;
   label?: string;
   compact?: boolean;
+  className?: string;
 }
 
 export function MicButton({
@@ -17,6 +18,7 @@ export function MicButton({
   disabled = false,
   label = "Говорити",
   compact = false,
+  className = "",
 }: MicButtonProps) {
   const [state, setState] = useState<"idle" | "recording" | "transcribing">("idle");
   const recorderRef = useRef<AudioRecorder | null>(null);
@@ -114,7 +116,7 @@ export function MicButton({
       disabled={disabled || state === "transcribing"}
       className={`flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${
         state === "recording" ? "recording-pulse text-white" : "btn-primary"
-      }`}
+      } ${className}`.trim()}
       style={
         state === "recording"
           ? { backgroundColor: "var(--danger-solid)" }

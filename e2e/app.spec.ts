@@ -100,8 +100,28 @@ test.describe("DeutschSprint E2E", () => {
       await expect(hintBtn).toBeHidden();
     }
 
+    // Voice recording is the wide primary button on the right; reveal answer is secondary on the left
+    const speakBtn = page.getByRole("button", { name: "Вимовити вголос" });
+    const revealBtn = page.getByRole("button", { name: "Показати відповідь" });
+    await expect(speakBtn).toBeVisible();
+    await expect(speakBtn).toHaveClass(/btn-primary/);
+    await expect(revealBtn).toBeVisible();
+    await expect(revealBtn).toHaveClass(/btn-secondary/);
+
+    const speakBox = await speakBtn.boundingBox();
+    const revealBox = await revealBtn.boundingBox();
+    expect(speakBox && revealBox).toBeTruthy();
+    expect(speakBox!.x).toBeGreaterThan(revealBox!.x);
+    expect(speakBox!.width).toBeGreaterThan(revealBox!.width);
+
+    // Check zero horizontal overflow on card front
+    const cardOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2
+    );
+    expect(cardOverflow).toBe(false);
+
     // Reveal answer and rate
-    await page.getByRole("button", { name: "Показати відповідь" }).click();
+    await revealBtn.click();
     await expect(page.getByText("Наскільки легко згадав?")).toBeVisible();
 
     // Switch to Dictionary tab, create and delete a card
