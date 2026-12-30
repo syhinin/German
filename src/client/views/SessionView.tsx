@@ -17,6 +17,7 @@ import { speakGerman } from "../lib/audio";
 import { hapticNotify } from "../lib/telegram";
 import { MicButton } from "../components/MicButton";
 import { SegmentedTabs } from "../components/SegmentedTabs";
+import { InteractiveGermanText } from "../components/InteractiveGermanText";
 import {
   PHASE_META,
   type Scenario,
@@ -350,7 +351,11 @@ export function SessionView({
                           : ""
                       }
                     >
-                      {turn.text}
+                      {isUser ? (
+                        turn.text
+                      ) : (
+                        <InteractiveGermanText text={turn.text} disabled={blurAiText} />
+                      )}
                     </div>
                     {!isUser && (
                       <div
@@ -674,7 +679,7 @@ export function SessionView({
                         className="text-sm font-medium"
                         style={{ color: "var(--text-primary)" }}
                       >
-                        {up.naturalVersion}
+                        <InteractiveGermanText text={up.naturalVersion} />
                       </p>
                     </div>
                     <div className="badge-success rounded-xl p-3">
@@ -698,7 +703,7 @@ export function SessionView({
                         className="text-sm font-medium"
                         style={{ color: "var(--text-primary)" }}
                       >
-                        {up.formalVersion}
+                        <InteractiveGermanText text={up.formalVersion} />
                       </p>
                     </div>
                   </div>

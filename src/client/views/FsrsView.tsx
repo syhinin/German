@@ -14,6 +14,7 @@ import { speakGerman } from "../lib/audio";
 import { hapticNotify } from "../lib/telegram";
 import { MicButton } from "../components/MicButton";
 import { SegmentedTabs } from "../components/SegmentedTabs";
+import { InteractiveGermanText } from "../components/InteractiveGermanText";
 import type { FsrsCard, FsrsDueCard, UserProfile } from "../../shared/types";
 
 interface FsrsViewProps {
@@ -364,7 +365,7 @@ export function FsrsView({ profile, onStatsChanged }: FsrsViewProps) {
                     }}
                   >
                     <p className="text-secondary text-sm leading-relaxed italic">
-                      «{current.context_sentence}»
+                      «<InteractiveGermanText text={current.context_sentence} />»
                     </p>
                     <button
                       type="button"

@@ -21,6 +21,7 @@ import { analyzeAudioBlob } from "../lib/vad-metrics";
 import { hapticNotify, hapticTap } from "../lib/telegram";
 import { CustomSelect } from "../components/CustomSelect";
 import { SegmentedTabs } from "../components/SegmentedTabs";
+import { InteractiveGermanText } from "../components/InteractiveGermanText";
 import {
   MONOLOGUE_ROUND_DURATIONS_SEC,
   MONOLOGUE_TOPICS,
@@ -572,7 +573,7 @@ export function MonologueView({ profile }: MonologueViewProps) {
                       </div>
                     )}
                     <div className="mt-1 font-bold" style={{ color: "var(--success-text)" }}>
-                      ✓ {pitstop.rightQuote}
+                      ✓ <InteractiveGermanText text={pitstop.rightQuote} />
                     </div>
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
@@ -580,7 +581,9 @@ export function MonologueView({ profile }: MonologueViewProps) {
                       <div key={idx} className="badge-accent rounded-xl p-3 text-xs">
                         <div className="font-bold">{u.phraseDe}</div>
                         <div className="mt-0.5 opacity-85">{u.translationUk}</div>
-                        <div className="mt-1 italic opacity-80">«{u.exampleDe}»</div>
+                        <div className="mt-1 italic opacity-80">
+                          «<InteractiveGermanText text={u.exampleDe} />»
+                        </div>
                       </div>
                     ))}
                   </div>

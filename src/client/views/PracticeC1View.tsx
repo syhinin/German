@@ -20,6 +20,7 @@ import { hapticNotify } from "../lib/telegram";
 import { MicButton } from "../components/MicButton";
 import { CustomSelect } from "../components/CustomSelect";
 import { SegmentedTabs } from "../components/SegmentedTabs";
+import { InteractiveGermanText } from "../components/InteractiveGermanText";
 import type {
   ExamLesenTask,
   ExamPromptTask,
@@ -718,7 +719,7 @@ export function PracticeC1View({ profile, onCardAdded }: PracticeC1ViewProps) {
                       <Volume2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <p>{rfResult.idealInformalDe}</p>
+                  <p><InteractiveGermanText text={rfResult.idealInformalDe} /></p>
                 </div>
                 <div className="card-subtle p-3 text-xs">
                   <div className="mb-1 flex justify-between font-bold">
@@ -730,7 +731,7 @@ export function PracticeC1View({ profile, onCardAdded }: PracticeC1ViewProps) {
                       <Volume2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  <p>{rfResult.idealFormalDe}</p>
+                  <p><InteractiveGermanText text={rfResult.idealFormalDe} /></p>
                 </div>
               </div>
 
@@ -963,7 +964,10 @@ export function PracticeC1View({ profile, onCardAdded }: PracticeC1ViewProps) {
               <div className="space-y-3">
                 <div className="text-sm font-bold">{activeLesenTask.title}</div>
                 <p className="card-subtle p-3.5 text-sm leading-relaxed">
-                  {activeLesenTask.textWithGaps}
+                  <InteractiveGermanText
+                    text={activeLesenTask.textWithGaps}
+                    disabled={!examGapResults}
+                  />
                 </p>
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   {activeLesenTask.gaps.map((g) => (

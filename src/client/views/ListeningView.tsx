@@ -22,6 +22,7 @@ import {
 import { hapticNotify } from "../lib/telegram";
 import { CustomSelect } from "../components/CustomSelect";
 import { SegmentedTabs } from "../components/SegmentedTabs";
+import { InteractiveGermanText } from "../components/InteractiveGermanText";
 import type {
   DailyPodcast,
   ListeningClip,
@@ -425,9 +426,13 @@ export function ListeningView({ profile }: ListeningViewProps) {
                 </div>
 
                 <div className="card-subtle p-3.5 text-sm leading-relaxed">
-                  {showReduced
-                    ? activeClip.transcript_reduced
-                    : activeClip.transcript_clean}
+                  <InteractiveGermanText
+                    text={
+                      showReduced
+                        ? activeClip.transcript_reduced
+                        : activeClip.transcript_clean
+                    }
+                  />
                 </div>
 
                 {showReduced && activeClip.reductions.length > 0 && (
@@ -607,7 +612,7 @@ export function ListeningView({ profile }: ListeningViewProps) {
                   Показати повний текст епізоду
                 </summary>
                 <p className="card-subtle mt-2 whitespace-pre-line p-3 leading-relaxed">
-                  {pod.script_de}
+                  <InteractiveGermanText text={pod.script_de} />
                 </p>
               </details>
             </article>

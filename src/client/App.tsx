@@ -29,6 +29,7 @@ import { MonologueView } from "./views/MonologueView";
 import { ListeningView } from "./views/ListeningView";
 import { PracticeC1View } from "./views/PracticeC1View";
 import { InteractiveTutorial } from "./components/InteractiveTutorial";
+import { WordLookupProvider } from "./components/WordLookupProvider";
 import { getTutorialStorageKey } from "./lib/tutorial-data";
 import type {
   Scenario,
@@ -191,7 +192,11 @@ export function App() {
   }
 
   return (
-    <div className="mx-auto min-h-screen max-w-3xl px-3.5 pb-24 pt-4 sm:px-5">
+    <WordLookupProvider
+      profile={todayData?.profile ?? null}
+      onCardSaved={() => void loadToday()}
+    >
+      <div className="mx-auto min-h-screen max-w-3xl px-3.5 pb-24 pt-4 sm:px-5">
       {/* Clean Brand Header */}
       <header className="mb-5 flex flex-wrap items-center justify-between gap-2">
         <button
@@ -228,11 +233,6 @@ export function App() {
           {todayData?.profile.role === "member" && (
             <span className="badge-success hidden rounded-full px-2.5 py-0.5 text-[11px] font-semibold sm:inline-flex">
               {todayData.profile.display_name}
-            </span>
-          )}
-          {isInsideTelegram() && todayData?.profile.role !== "member" && (
-            <span className="badge-accent hidden rounded-full px-2.5 py-0.5 text-[11px] font-semibold sm:inline-flex">
-              Telegram
             </span>
           )}
           <button
@@ -449,6 +449,7 @@ export function App() {
         </div>
       </nav>
     </div>
+    </WordLookupProvider>
   );
 }
 

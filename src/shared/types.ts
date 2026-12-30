@@ -729,3 +729,17 @@ export interface MonthlyOverviewPayload {
   review: MonthlyReviewRecord | null;
   archive: MonthlyArchiveItem[];
 }
+
+export interface WordLookupResult {
+  word: string;
+  sentence: string;
+  lemma_de: string;
+  article_or_pattern: string;
+  translation_uk: string;
+  chunk_de: string | null;
+  chunk_translation_uk: string | null;
+  register: "standard" | "umgangssprache" | "bildungssprache";
+  cached: boolean;
+  already_in_deck: boolean;
+  saved_today_count: number;
+}

@@ -88,6 +88,7 @@ const CreateCardSchema = z.object({
     .enum(["standard", "umgangssprache", "bildungssprache"])
     .optional()
     .default("standard"),
+  schedule_after_sleep: z.boolean().optional().default(false),
 });
 
 fsrsRoutes.post("/fsrs/cards", async (c) => {
@@ -97,8 +98,25 @@ fsrsRoutes.post("/fsrs/cards", async (c) => {
   }
 
   const userId = c.get("userId");
+  const phraseDe = parsed.data.phrase_de.trim();
+
+  if (parsed.data.schedule_after_sleep) {
+    const existing = await c.env.DB.prepare(
+      "SELECT * FROM fsrs_cards WHERE user_id = ? AND LOWER(phrase_de) = LOWER(?)"
+    )
+      .bind(userId, phraseDe)
+      .first<FsrsCard>();
+    if (existing) {
+      return c.json({ card: existing, alreadyExisted: true }, 200);
+    }
+  }
+
   const profile = await getUserProfile(c.env.DB, userId);
-  const nowIso = new Date().toISOString();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const dueIso = parsed.data.schedule_after_sleep
+    ? new Date(now.getTime() + 12 * 3600 * 1000).toISOString()
+    : nowIso;
   const id = crypto.randomUUID();
 
   await c.env.DB.prepare(
@@ -109,13 +127,13 @@ fsrsRoutes.post("/fsrs/cards", async (c) => {
     .bind(
       id,
       userId,
-      parsed.data.phrase_de.trim(),
+      phraseDe,
       parsed.data.article_or_pattern.trim(),
       parsed.data.translation_uk.trim(),
       parsed.data.context_sentence.trim(),
       parsed.data.register,
       profile.phase,
-      nowIso,
+      dueIso,
       nowIso
     )
     .run();
@@ -126,7 +144,7 @@ fsrsRoutes.post("/fsrs/cards", async (c) => {
     .bind(id, userId)
     .first<FsrsCard>();
 
-  return c.json({ card }, 201);
+  return c.json({ card, alreadyExisted: false }, 201);
 });
 
 fsrsRoutes.delete("/fsrs/cards/:id", async (c) => {

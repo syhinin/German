@@ -1,0 +1,57 @@
+import { useMemo } from "react";
+import { tokenizeGermanText } from "../../shared/german-tokenize";
+import { useWordLookup } from "../lib/word-lookup-context";
+
+interface InteractiveGermanTextProps {
+  text: string;
+  disabled?: boolean;
+  className?: string;
+}
+
+/**
+ * Renders German text cleanly while making individual words tappable
+ * for contextual Ukrainian translation and 1-tap Sleep-Sandwich card saving.
+ */
+export function InteractiveGermanText({
+  text,
+  disabled = false,
+  className = "",
+}: InteractiveGermanTextProps) {
+  const { lookupWord } = useWordLookup();
+
+  const tokens = useMemo(
+    () => (disabled ? [] : tokenizeGermanText(text)),
+    [text, disabled]
+  );
+
+  if (disabled) {
+    return <span className={className}>{text}</span>;
+  }
+
+  return (
+    <span className={className}>
+      {tokens.map((tok, idx) =>
+        tok.isWord ? (
+          <button
+            key={idx}
+            type="button"
+            data-lookup-word={tok.text}
+            onClick={(e) => {
+              e.stopPropagation();
+              lookupWord(tok.text, tok.sentence);
+            }}
+            className="inline cursor-pointer rounded px-[1px] text-left font-inherit underline decoration-dotted decoration-transparent underline-offset-2 transition-colors hover:decoration-current focus-visible:outline-none focus-visible:ring-1"
+            style={{
+              background: "transparent",
+              color: "inherit",
+            }}
+          >
+            {tok.text}
+          </button>
+        ) : (
+          <span key={idx}>{tok.text}</span>
+        )
+      )}
+    </span>
+  );
+}
