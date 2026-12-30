@@ -136,7 +136,7 @@ export function App() {
           </div>
           <p className="text-secondary text-sm leading-relaxed">
             {isInsideTelegram()
-              ? "Перевір налаштування ALLOWED_TELEGRAM_USER_ID або введи особистий PIN."
+              ? "Доступ лише за запрошенням: перейди за особистим посиланням від власника у Telegram-боті або введи PIN власника."
               : "Введи особистий PIN-код (APP_ACCESS_KEY) для доступу."}
           </p>
           <input
@@ -189,7 +189,12 @@ export function App() {
         </button>
 
         <div className="flex items-center gap-2">
-          {isInsideTelegram() && (
+          {todayData?.profile.role === "member" && (
+            <span className="badge-success rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
+              {todayData.profile.display_name}
+            </span>
+          )}
+          {isInsideTelegram() && todayData?.profile.role !== "member" && (
             <span className="badge-accent rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
               Telegram
             </span>

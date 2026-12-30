@@ -16,6 +16,9 @@ import type {
 
 interface RawProfileRow {
   id: string;
+  role: string;
+  display_name: string;
+  telegram_user_id: string | null;
   phase: number;
   target_exam: string;
   session_mode: string;
@@ -80,6 +83,9 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
 export function mapProfile(row: RawProfileRow): UserProfile {
   return {
     id: row.id,
+    role: row.role === "owner" ? "owner" : "member",
+    display_name: row.display_name || (row.id === "owner" ? "Власник" : "Учасник"),
+    telegram_user_id: row.telegram_user_id ?? null,
     phase: row.phase as Phase,
     target_exam: row.target_exam as TargetExam,
     session_mode: row.session_mode as SessionMode,
@@ -137,26 +143,32 @@ export function mapSession(row: RawSessionRow): StudySession {
   };
 }
 
-export async function getOwnerProfile(db: D1Database): Promise<UserProfile> {
+export async function getUserProfile(
+  db: D1Database,
+  userId: string
+): Promise<UserProfile> {
   const row = await db
-    .prepare("SELECT * FROM user_profile WHERE id = 'owner'")
+    .prepare("SELECT * FROM user_profile WHERE id = ?")
+    .bind(userId)
     .first<RawProfileRow>();
   if (!row) {
-    throw new Error("Profile not seeded");
+    throw new Error("Profile not found");
   }
   return mapProfile(row);
 }
 
 export async function getActivePatterns(
-  db: D1Database
+  db: D1Database,
+  userId: string
 ): Promise<FossilizationPattern[]> {
   const { results } = await db
     .prepare(
       `SELECT * FROM fossilization_patterns
-       WHERE status = 'active'
+       WHERE user_id = ? AND status = 'active'
        ORDER BY COALESCE(priority_rank, 99) ASC, occurrences_30d DESC
        LIMIT 3`
     )
+    .bind(userId)
     .all<FossilizationPattern>();
   return results;
 }
@@ -189,47 +201,55 @@ export async function getScenarioById(
 
 export async function getSessionById(
   db: D1Database,
-  id: string
+  id: string,
+  userId: string
 ): Promise<StudySession | null> {
   const row = await db
-    .prepare("SELECT * FROM sessions WHERE id = ?")
-    .bind(id)
+    .prepare("SELECT * FROM sessions WHERE id = ? AND user_id = ?")
+    .bind(id, userId)
     .first<RawSessionRow>();
   return row ? mapSession(row) : null;
 }
 
 export async function getLatestSessionForDate(
   db: D1Database,
+  userId: string,
   sessionDate: string
 ): Promise<StudySession | null> {
   const row = await db
     .prepare(
       `SELECT * FROM sessions
-       WHERE session_date = ?
+       WHERE user_id = ? AND session_date = ?
        ORDER BY started_at DESC
        LIMIT 1`
     )
-    .bind(sessionDate)
+    .bind(userId, sessionDate)
     .first<RawSessionRow>();
   return row ? mapSession(row) : null;
 }
 
-export async function getDueCardCount(db: D1Database): Promise<number> {
+export async function getDueCardCount(
+  db: D1Database,
+  userId: string
+): Promise<number> {
   const nowIso = new Date().toISOString();
   const row = await db
-    .prepare("SELECT COUNT(*) as cnt FROM fsrs_cards WHERE due <= ?")
-    .bind(nowIso)
+    .prepare("SELECT COUNT(*) as cnt FROM fsrs_cards WHERE user_id = ? AND due <= ?")
+    .bind(userId, nowIso)
     .first<{ cnt: number }>();
   return row?.cnt ?? 0;
 }
 
 export async function getRecentCards(
   db: D1Database,
+  userId: string,
   limit = 25
 ): Promise<FsrsCard[]> {
   const { results } = await db
-    .prepare("SELECT * FROM fsrs_cards ORDER BY created_at DESC LIMIT ?")
-    .bind(limit)
+    .prepare(
+      "SELECT * FROM fsrs_cards WHERE user_id = ? ORDER BY created_at DESC LIMIT ?"
+    )
+    .bind(userId, limit)
     .all<FsrsCard>();
   return results;
 }

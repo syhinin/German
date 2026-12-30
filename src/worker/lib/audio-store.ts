@@ -8,6 +8,7 @@ export const D1_AUDIO_BUDGET_BYTES = 200 * 1024 * 1024;
 
 export async function saveAudioBlob(
   env: AppEnv,
+  userId: string,
   buffer: ArrayBuffer,
   contentType: string,
   isCheckpoint: boolean
@@ -21,10 +22,10 @@ export async function saveAudioBlob(
 
   // Optional R2 passthrough if user ever enables R2 later
   if (env.AUDIO_BUCKET) {
-    await env.AUDIO_BUCKET.put(`audio/${id}`, buffer, {
+    await env.AUDIO_BUCKET.put(`audio/${userId}/${id}`, buffer, {
       httpMetadata: { contentType },
     });
-    return `r2:${id}`;
+    return `r2:${userId}:${id}`;
   }
 
   if (buffer.byteLength > MAX_D1_AUDIO_BYTES) {
@@ -64,11 +65,12 @@ export async function saveAudioBlob(
   }
 
   await env.DB.prepare(
-    `INSERT INTO audio_blobs (id, content_type, byte_size, data, is_checkpoint, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
+    `INSERT INTO audio_blobs (id, user_id, content_type, byte_size, data, is_checkpoint, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
+      userId,
       contentType || "audio/webm",
       buffer.byteLength,
       new Uint8Array(buffer),
@@ -82,10 +84,16 @@ export async function saveAudioBlob(
 
 export async function getAudioBlob(
   env: AppEnv,
-  id: string
+  id: string,
+  userId: string
 ): Promise<{ data: Uint8Array; contentType: string } | null> {
   if (id.startsWith("r2:") && env.AUDIO_BUCKET) {
-    const key = `audio/${id.slice(3)}`;
+    const parts = id.split(":");
+    if (parts.length === 3 && parts[1] !== userId) {
+      return null;
+    }
+    const key =
+      parts.length === 3 ? `audio/${parts[1]}/${parts[2]}` : `audio/${id.slice(3)}`;
     const obj = await env.AUDIO_BUCKET.get(key);
     if (!obj) return null;
     const ab = await obj.arrayBuffer();
@@ -96,9 +104,9 @@ export async function getAudioBlob(
   }
 
   const row = await env.DB.prepare(
-    "SELECT content_type, data FROM audio_blobs WHERE id = ?"
+    "SELECT content_type, data FROM audio_blobs WHERE id = ? AND user_id = ?"
   )
-    .bind(id)
+    .bind(id, userId)
     .first<{ content_type: string; data: ArrayBuffer | Uint8Array | number[] }>();
 
   if (!row) return null;

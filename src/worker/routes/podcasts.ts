@@ -10,8 +10,8 @@ import {
 import {
   getActivePatterns,
   getIsoDateUtc,
-  getOwnerProfile,
   getRecentCards,
+  getUserProfile,
 } from "../lib/db-helpers";
 import { AiServiceError, runLlmJson, synthesizeSpeech } from "../lib/ai";
 import { buildDailyPodcastPrompt } from "../lib/prompts";
@@ -80,8 +80,10 @@ const PodcastAiSchema = z.object({
 
 podcastRoutes.get("/podcasts", async (c) => {
   const { results } = await c.env.DB.prepare(
-    "SELECT * FROM daily_podcasts ORDER BY created_at DESC LIMIT 20"
-  ).all<RawPodcastRow>();
+    "SELECT * FROM daily_podcasts WHERE user_id = ? ORDER BY created_at DESC LIMIT 20"
+  )
+    .bind(c.get("userId"))
+    .all<RawPodcastRow>();
 
   return c.json({ podcasts: results.map(mapPodcast) });
 });
@@ -99,10 +101,11 @@ podcastRoutes.post("/podcasts/generate", async (c) => {
       ? parsed.data.accent
       : accents[new Date().getUTCDay() % accents.length];
 
+  const userId = c.get("userId");
   const [profile, recentCards, activePatterns] = await Promise.all([
-    getOwnerProfile(c.env.DB),
-    getRecentCards(c.env.DB, 8),
-    getActivePatterns(c.env.DB),
+    getUserProfile(c.env.DB, userId),
+    getRecentCards(c.env.DB, userId, 8),
+    getActivePatterns(c.env.DB, userId),
   ]);
 
   try {
@@ -135,7 +138,7 @@ podcastRoutes.post("/podcasts/generate", async (c) => {
     );
     if (tts.mode === "audio") {
       try {
-        audioId = await saveAudioBlob(c.env, tts.audio, "audio/mpeg", false);
+        audioId = await saveAudioBlob(c.env, userId, tts.audio, "audio/mpeg", false);
       } catch {
         audioId = null;
       }
@@ -160,7 +163,7 @@ podcastRoutes.post("/podcasts/generate", async (c) => {
       const caption = `🎧 <b>${data.title}</b> (${pickedAccent})\n${data.summaryUk}\n\n${chunkLines}`;
 
       if (audioId) {
-        const stored = await getAudioBlob(c.env, audioId);
+        const stored = await getAudioBlob(c.env, audioId, userId);
         if (stored) {
           sent = await sendTelegramAudio(
             c.env.TELEGRAM_BOT_TOKEN,
@@ -183,11 +186,12 @@ podcastRoutes.post("/podcasts/generate", async (c) => {
 
     await c.env.DB.prepare(
       `INSERT INTO daily_podcasts
-       (id, podcast_date, phase, accent, title, script_de, summary_uk, featured_chunks_json, audio_id, sent_to_telegram, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       (id, user_id, podcast_date, phase, accent, title, script_de, summary_uk, featured_chunks_json, audio_id, sent_to_telegram, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
       .bind(
         id,
+        userId,
         podcastDate,
         profile.phase,
         pickedAccent,
@@ -202,9 +206,9 @@ podcastRoutes.post("/podcasts/generate", async (c) => {
       .run();
 
     const row = await c.env.DB.prepare(
-      "SELECT * FROM daily_podcasts WHERE id = ?"
+      "SELECT * FROM daily_podcasts WHERE id = ? AND user_id = ?"
     )
-      .bind(id)
+      .bind(id, userId)
       .first<RawPodcastRow>();
 
     return c.json({ podcast: row ? mapPodcast(row) : null }, 201);
@@ -218,7 +222,8 @@ podcastRoutes.post("/podcasts/generate", async (c) => {
 
 podcastRoutes.post("/podcasts/:id/send-telegram", async (c) => {
   const id = c.req.param("id");
-  const profile = await getOwnerProfile(c.env.DB);
+  const userId = c.get("userId");
+  const profile = await getUserProfile(c.env.DB, userId);
 
   if (!c.env.TELEGRAM_BOT_TOKEN || !profile.telegram_chat_id) {
     return c.json(
@@ -231,9 +236,9 @@ podcastRoutes.post("/podcasts/:id/send-telegram", async (c) => {
   }
 
   const row = await c.env.DB.prepare(
-    "SELECT * FROM daily_podcasts WHERE id = ?"
+    "SELECT * FROM daily_podcasts WHERE id = ? AND user_id = ?"
   )
-    .bind(id)
+    .bind(id, userId)
     .first<RawPodcastRow>();
   if (!row) {
     return c.json({ error: "Подкаст не знайдено." }, 404);
@@ -248,7 +253,7 @@ podcastRoutes.post("/podcasts/:id/send-telegram", async (c) => {
 
   let sent = false;
   if (podcast.audio_id) {
-    const stored = await getAudioBlob(c.env, podcast.audio_id);
+    const stored = await getAudioBlob(c.env, podcast.audio_id, userId);
     if (stored) {
       sent = await sendTelegramAudio(
         c.env.TELEGRAM_BOT_TOKEN,
@@ -271,9 +276,9 @@ podcastRoutes.post("/podcasts/:id/send-telegram", async (c) => {
 
   if (sent) {
     await c.env.DB.prepare(
-      "UPDATE daily_podcasts SET sent_to_telegram = 1 WHERE id = ?"
+      "UPDATE daily_podcasts SET sent_to_telegram = 1 WHERE id = ? AND user_id = ?"
     )
-      .bind(id)
+      .bind(id, userId)
       .run();
   }
 

@@ -210,6 +210,8 @@ export const authMiddleware: MiddlewareHandler<{
 
   if (mode === "open-dev") {
     c.set("authenticatedVia", "open-dev");
+    c.set("userId", "owner");
+    c.set("userRole", "owner");
     await next();
     return;
   }
@@ -235,22 +237,71 @@ export const authMiddleware: MiddlewareHandler<{
     );
   }
 
-  // 1) Try Telegram Mini App initData
+  // 1) Try Telegram Mini App initData (multi-user: verify HMAC without single allowedUserId)
   const initData = c.req.header("X-Telegram-Init-Data");
   if (initData && c.env.TELEGRAM_BOT_TOKEN) {
-    const result = await verifyTelegramInitData(initData, c.env.TELEGRAM_BOT_TOKEN, {
-      allowedUserId: c.env.ALLOWED_TELEGRAM_USER_ID || undefined,
-    });
-    if (result.valid) {
-      await clearLockout(c.env.DB, ipHash);
-      c.set("authenticatedVia", "telegram");
-      c.set("telegramUserId", result.userId);
-      await next();
-      return;
+    const result = await verifyTelegramInitData(initData, c.env.TELEGRAM_BOT_TOKEN);
+    if (result.valid && result.userId) {
+      if (
+        c.env.ALLOWED_TELEGRAM_USER_ID &&
+        result.userId === c.env.ALLOWED_TELEGRAM_USER_ID
+      ) {
+        await clearLockout(c.env.DB, ipHash);
+        c.set("authenticatedVia", "telegram");
+        c.set("telegramUserId", result.userId);
+        c.set("userId", "owner");
+        c.set("userRole", "owner");
+        try {
+          await c.env.DB.prepare(
+            "UPDATE user_profile SET telegram_user_id = ? WHERE id = 'owner' AND telegram_user_id IS NULL"
+          )
+            .bind(result.userId)
+            .run();
+        } catch {
+          // ignore if profile not yet seeded or unique conflict
+        }
+        await next();
+        return;
+      }
+
+      try {
+        const member = await c.env.DB.prepare(
+          "SELECT id, role FROM user_profile WHERE telegram_user_id = ?"
+        )
+          .bind(result.userId)
+          .first<{ id: string; role: string }>();
+        if (member) {
+          await clearLockout(c.env.DB, ipHash);
+          c.set("authenticatedVia", "telegram");
+          c.set("telegramUserId", result.userId);
+          c.set("userId", member.id);
+          c.set("userRole", member.role === "owner" ? "owner" : "member");
+          await next();
+          return;
+        }
+      } catch {
+        // fall through to invite required response
+      }
+
+      // If no PIN fallback header was supplied, return clear invite-required 401
+      const hasPinHeader = Boolean(
+        c.req.header("X-App-Pin") || c.req.header("Authorization")
+      );
+      if (!hasPinHeader) {
+        return c.json(
+          {
+            error:
+              "Доступ лише за запрошенням. Перейди за посиланням-запрошенням від власника у Telegram-боті.",
+            code: "INVITE_REQUIRED",
+            authMode: mode,
+          },
+          401
+        );
+      }
     }
   }
 
-  // 2) Try personal Web PIN / Bearer token
+  // 2) Try personal Web PIN / Bearer token (always maps to owner)
   if (c.env.APP_ACCESS_KEY) {
     const headerPin = c.req.header("X-App-Pin");
     const authHeader = c.req.header("Authorization");
@@ -261,6 +312,8 @@ export const authMiddleware: MiddlewareHandler<{
     if (candidate && (await timingSafeEqual(candidate, c.env.APP_ACCESS_KEY))) {
       await clearLockout(c.env.DB, ipHash);
       c.set("authenticatedVia", "pin");
+      c.set("userId", "owner");
+      c.set("userRole", "owner");
       await next();
       return;
     }

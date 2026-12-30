@@ -11,9 +11,9 @@ import {
   getAllScenariosForPhase,
   getIsoDateUtc,
   getIsoDayOfWeek,
-  getOwnerProfile,
   getScenarioById,
   getSessionById,
+  getUserProfile,
 } from "../lib/db-helpers";
 import { AiServiceError, runLlmJson, type ChatMessage } from "../lib/ai";
 import {
@@ -108,27 +108,28 @@ sessionRoutes.post("/sessions", async (c) => {
   }
 
   const db = c.env.DB;
+  const userId = c.get("userId");
   const now = new Date();
   const todayDate = getIsoDateUtc(now);
   const dow = getIsoDayOfWeek(now);
-  const profile = await getOwnerProfile(db);
+  const profile = await getUserProfile(db, userId);
 
   // Resume existing session for today if matching scenario and not forcing new
   if (!parsed.data.forceNew) {
     const existing = await db
       .prepare(
         `SELECT id, scenario_id FROM sessions
-         WHERE session_date = ? AND status != 'completed'
+         WHERE user_id = ? AND session_date = ? AND status != 'completed'
          ORDER BY started_at DESC LIMIT 1`
       )
-      .bind(todayDate)
+      .bind(userId, todayDate)
       .first<{ id: string; scenario_id: string | null }>();
 
     if (
       existing &&
       (!parsed.data.scenarioId || existing.scenario_id === parsed.data.scenarioId)
     ) {
-      const session = await getSessionById(db, existing.id);
+      const session = await getSessionById(db, existing.id, userId);
       const scenario = session?.scenario_id
         ? await getScenarioById(db, session.scenario_id)
         : null;
@@ -168,11 +169,12 @@ sessionRoutes.post("/sessions", async (c) => {
   await db
     .prepare(
       `INSERT INTO sessions
-       (id, session_date, split_part, phase, day_of_week, scenario_id, status, transcript_json, started_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)`
+       (id, user_id, session_date, split_part, phase, day_of_week, scenario_id, status, transcript_json, started_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`
     )
     .bind(
       sessionId,
+      userId,
       todayDate,
       parsed.data.splitPart,
       profile.phase,
@@ -190,12 +192,12 @@ sessionRoutes.post("/sessions", async (c) => {
       .run();
   }
 
-  const session = await getSessionById(db, sessionId);
+  const session = await getSessionById(db, sessionId, userId);
   return c.json({ session, scenario, resumed: false }, 201);
 });
 
 sessionRoutes.get("/sessions/:id", async (c) => {
-  const session = await getSessionById(c.env.DB, c.req.param("id"));
+  const session = await getSessionById(c.env.DB, c.req.param("id"), c.get("userId"));
   if (!session) {
     return c.json({ error: "Сесію не знайдено." }, 404);
   }
@@ -217,7 +219,8 @@ const BlocksPatchSchema = z.object({
 
 sessionRoutes.patch("/sessions/:id/blocks", async (c) => {
   const id = c.req.param("id");
-  const session = await getSessionById(c.env.DB, id);
+  const userId = c.get("userId");
+  const session = await getSessionById(c.env.DB, id, userId);
   if (!session) {
     return c.json({ error: "Сесію не знайдено." }, 404);
   }
@@ -244,7 +247,7 @@ sessionRoutes.patch("/sessions/:id/blocks", async (c) => {
     `UPDATE sessions
      SET fsrs_done = ?, priming_done = ?, dialogue_done = ?, repair_done = ?, upgrade_done = ?,
          duration_sec = ?, status = ?, completed_at = ?
-     WHERE id = ?`
+     WHERE id = ? AND user_id = ?`
   )
     .bind(
       fsrsDone,
@@ -255,11 +258,12 @@ sessionRoutes.patch("/sessions/:id/blocks", async (c) => {
       durationSec,
       status,
       completedAt,
-      id
+      id,
+      userId
     )
     .run();
 
-  const updated = await getSessionById(c.env.DB, id);
+  const updated = await getSessionById(c.env.DB, id, userId);
   return c.json({ session: updated });
 });
 
@@ -269,7 +273,8 @@ const TurnInputSchema = z.object({
 
 sessionRoutes.post("/sessions/:id/turn", async (c) => {
   const id = c.req.param("id");
-  const session = await getSessionById(c.env.DB, id);
+  const userId = c.get("userId");
+  const session = await getSessionById(c.env.DB, id, userId);
   if (!session) {
     return c.json({ error: "Сесію не знайдено." }, 404);
   }
@@ -281,8 +286,8 @@ sessionRoutes.post("/sessions/:id/turn", async (c) => {
 
   const userText = parsed.data.userText.trim();
   const [profile, activePatterns, scenario] = await Promise.all([
-    getOwnerProfile(c.env.DB),
-    getActivePatterns(c.env.DB),
+    getUserProfile(c.env.DB, userId),
+    getActivePatterns(c.env.DB, userId),
     session.scenario_id ? getScenarioById(c.env.DB, session.scenario_id) : Promise.resolve(null),
   ]);
 
@@ -329,9 +334,9 @@ sessionRoutes.post("/sessions/:id/turn", async (c) => {
 
     const fullTranscript = [...nextTranscript, assistantTurn];
     await c.env.DB.prepare(
-      "UPDATE sessions SET transcript_json = ?, priming_done = 1 WHERE id = ?"
+      "UPDATE sessions SET transcript_json = ?, priming_done = 1 WHERE id = ? AND user_id = ?"
     )
-      .bind(JSON.stringify(fullTranscript), id)
+      .bind(JSON.stringify(fullTranscript), id, userId)
       .run();
 
     return c.json({
@@ -343,8 +348,10 @@ sessionRoutes.post("/sessions/:id/turn", async (c) => {
   } catch (err) {
     if (err instanceof AiServiceError) {
       // Save user turn anyway so input is never lost
-      await c.env.DB.prepare("UPDATE sessions SET transcript_json = ? WHERE id = ?")
-        .bind(JSON.stringify(nextTranscript), id)
+      await c.env.DB.prepare(
+        "UPDATE sessions SET transcript_json = ? WHERE id = ? AND user_id = ?"
+      )
+        .bind(JSON.stringify(nextTranscript), id, userId)
         .run();
       return c.json({ error: err.message, userTurn }, err.status as 502 | 503);
     }
@@ -354,7 +361,8 @@ sessionRoutes.post("/sessions/:id/turn", async (c) => {
 
 sessionRoutes.post("/sessions/:id/analyze", async (c) => {
   const id = c.req.param("id");
-  const session = await getSessionById(c.env.DB, id);
+  const userId = c.get("userId");
+  const session = await getSessionById(c.env.DB, id, userId);
   if (!session) {
     return c.json({ error: "Сесію не знайдено." }, 404);
   }
@@ -367,7 +375,7 @@ sessionRoutes.post("/sessions/:id/analyze", async (c) => {
     );
   }
 
-  const activePatterns = await getActivePatterns(c.env.DB);
+  const activePatterns = await getActivePatterns(c.env.DB, userId);
   const prompt = buildPostSessionAnalysisPrompt(
     session.phase,
     session.transcript,
@@ -411,9 +419,9 @@ sessionRoutes.post("/sessions/:id/analyze", async (c) => {
     await c.env.DB.prepare(
       `UPDATE sessions
        SET review_items_json = ?, upgrades_json = ?, dialogue_done = 1, status = 'review'
-       WHERE id = ?`
+       WHERE id = ? AND user_id = ?`
     )
-      .bind(JSON.stringify(reviewItems), JSON.stringify(upgrades), id)
+      .bind(JSON.stringify(reviewItems), JSON.stringify(upgrades), id, userId)
       .run();
 
     // Update Fossilization Radar 30d counters based on analysis
@@ -424,14 +432,14 @@ sessionRoutes.post("/sessions/:id/analyze", async (c) => {
            SET occurrences_30d = occurrences_30d + ?,
                correct_uses_30d = correct_uses_30d + ?,
                last_seen_at = ?
-           WHERE code = ?`
+           WHERE code = ? AND user_id = ?`
         )
-          .bind(stat.occurrences, stat.correctUses, nowIso, stat.patternCode)
+          .bind(stat.occurrences, stat.correctUses, nowIso, stat.patternCode, userId)
           .run();
       }
     }
 
-    const updated = await getSessionById(c.env.DB, id);
+    const updated = await getSessionById(c.env.DB, id, userId);
     return c.json({ session: updated, model });
   } catch (err) {
     if (err instanceof AiServiceError) {
@@ -448,8 +456,9 @@ const RepairAttemptSchema = z.object({
 sessionRoutes.post("/sessions/:id/repair/:itemId", async (c) => {
   const sessionId = c.req.param("id");
   const itemId = c.req.param("itemId");
+  const userId = c.get("userId");
 
-  const session = await getSessionById(c.env.DB, sessionId);
+  const session = await getSessionById(c.env.DB, sessionId, userId);
   if (!session) {
     return c.json({ error: "Сесію не знайдено." }, 404);
   }
@@ -494,18 +503,23 @@ sessionRoutes.post("/sessions/:id/repair/:itemId", async (c) => {
     await c.env.DB.prepare(
       `UPDATE sessions
        SET review_items_json = ?, repair_done = ?
-       WHERE id = ?`
+       WHERE id = ? AND user_id = ?`
     )
-      .bind(JSON.stringify(nextItems), allRepaired ? 1 : Number(session.repair_done), sessionId)
+      .bind(
+        JSON.stringify(nextItems),
+        allRepaired ? 1 : Number(session.repair_done),
+        sessionId,
+        userId
+      )
       .run();
 
     if (data.passed && !item.repaired) {
       await c.env.DB.prepare(
         `UPDATE fossilization_patterns
          SET self_repairs_30d = self_repairs_30d + 1
-         WHERE code = ?`
+         WHERE code = ? AND user_id = ?`
       )
-        .bind(item.patternCode)
+        .bind(item.patternCode, userId)
         .run();
     }
 
@@ -528,7 +542,8 @@ const UpgradeSaveSchema = z.object({
 
 sessionRoutes.post("/sessions/:id/upgrade-save", async (c) => {
   const sessionId = c.req.param("id");
-  const session = await getSessionById(c.env.DB, sessionId);
+  const userId = c.get("userId");
+  const session = await getSessionById(c.env.DB, sessionId, userId);
   if (!session) {
     return c.json({ error: "Сесію не знайдено." }, 404);
   }
@@ -547,11 +562,11 @@ sessionRoutes.post("/sessions/:id/upgrade-save", async (c) => {
     return c.json({ error: "Чанк не знайдено." }, 404);
   }
 
-  // Avoid duplicate card phrases
+  // Avoid duplicate card phrases per user
   const existing = await c.env.DB.prepare(
-    "SELECT id FROM fsrs_cards WHERE LOWER(phrase_de) = LOWER(?)"
+    "SELECT id FROM fsrs_cards WHERE user_id = ? AND LOWER(phrase_de) = LOWER(?)"
   )
-    .bind(chunk.phraseDe.trim())
+    .bind(userId, chunk.phraseDe.trim())
     .first<{ id: string }>();
 
   const cardId = existing?.id ?? crypto.randomUUID();
@@ -561,11 +576,12 @@ sessionRoutes.post("/sessions/:id/upgrade-save", async (c) => {
     const tomorrow = new Date(Date.now() + 12 * 3600 * 1000).toISOString();
     await c.env.DB.prepare(
       `INSERT INTO fsrs_cards
-       (id, phrase_de, article_or_pattern, translation_uk, context_sentence, register, phase, source_session_id, due, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       (id, user_id, phrase_de, article_or_pattern, translation_uk, context_sentence, register, phase, source_session_id, due, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
       .bind(
         cardId,
+        userId,
         chunk.phraseDe.trim(),
         chunk.articleOrPattern.trim(),
         chunk.translationUk.trim(),
@@ -588,9 +604,9 @@ sessionRoutes.post("/sessions/:id/upgrade-save", async (c) => {
   };
 
   await c.env.DB.prepare(
-    "UPDATE sessions SET upgrades_json = ?, upgrade_done = 1 WHERE id = ?"
+    "UPDATE sessions SET upgrades_json = ?, upgrade_done = 1 WHERE id = ? AND user_id = ?"
   )
-    .bind(JSON.stringify(nextUpgrades), sessionId)
+    .bind(JSON.stringify(nextUpgrades), sessionId, userId)
     .run();
 
   return c.json({

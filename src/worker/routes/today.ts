@@ -9,7 +9,7 @@ import {
   getIsoDateUtc,
   getIsoDayOfWeek,
   getLatestSessionForDate,
-  getOwnerProfile,
+  getUserProfile,
 } from "../lib/db-helpers";
 
 export const todayRoutes = new Hono<{
@@ -34,16 +34,17 @@ function getCurrentWeekDates(today: Date): string[] {
 
 todayRoutes.get("/today", async (c) => {
   const db = c.env.DB;
+  const userId = c.get("userId");
   const now = new Date();
   const todayDate = getIsoDateUtc(now);
   const dayOfWeek = getIsoDayOfWeek(now);
   const weekDates = getCurrentWeekDates(now);
 
   const [profile, activePatterns, dueCount, session] = await Promise.all([
-    getOwnerProfile(db),
-    getActivePatterns(db),
-    getDueCardCount(db),
-    getLatestSessionForDate(db, todayDate),
+    getUserProfile(db, userId),
+    getActivePatterns(db, userId),
+    getDueCardCount(db, userId),
+    getLatestSessionForDate(db, userId, todayDate),
   ]);
 
   const phaseScenarios = await getAllScenariosForPhase(db, profile.phase);
@@ -62,10 +63,10 @@ todayRoutes.get("/today", async (c) => {
   const { results: weekSessionRows } = await db
     .prepare(
       `SELECT DISTINCT session_date FROM sessions
-       WHERE session_date >= ? AND session_date <= ?
+       WHERE user_id = ? AND session_date >= ? AND session_date <= ?
          AND (status = 'completed' OR (dialogue_done = 1 AND repair_done = 1) OR fsrs_done = 1)`
     )
-    .bind(weekDates[0], weekDates[6])
+    .bind(userId, weekDates[0], weekDates[6])
     .all<{ session_date: string }>();
 
   const completedSet = new Set(weekSessionRows.map((r) => r.session_date));
@@ -73,9 +74,9 @@ todayRoutes.get("/today", async (c) => {
   const reviewedTodayRow = await db
     .prepare(
       `SELECT COUNT(*) as cnt FROM fsrs_review_logs
-       WHERE reviewed_at >= ?`
+       WHERE user_id = ? AND reviewed_at >= ?`
     )
-    .bind(`${todayDate}T00:00:00.000Z`)
+    .bind(userId, `${todayDate}T00:00:00.000Z`)
     .first<{ cnt: number }>();
 
   const weeklyDays: DayRhythmItem[] = weekDates.map((dateStr) => {
@@ -111,6 +112,7 @@ todayRoutes.get("/today", async (c) => {
 });
 
 const ProfilePatchSchema = z.object({
+  display_name: z.string().min(1).max(60).optional(),
   phase: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
   target_exam: z.enum(["universal", "goethe", "telc"]).optional(),
   session_mode: z.enum(["20+10", "15+15", "30"]).optional(),
@@ -124,6 +126,7 @@ const ProfilePatchSchema = z.object({
 });
 
 todayRoutes.patch("/profile", async (c) => {
+  const userId = c.get("userId");
   const body = await c.req.json();
   const parsed = ProfilePatchSchema.safeParse(body);
   if (!parsed.success) {
@@ -133,8 +136,9 @@ todayRoutes.patch("/profile", async (c) => {
     );
   }
 
-  const current = await getOwnerProfile(c.env.DB);
+  const current = await getUserProfile(c.env.DB, userId);
   const next = {
+    display_name: parsed.data.display_name?.trim() || current.display_name,
     phase: parsed.data.phase ?? current.phase,
     target_exam: parsed.data.target_exam ?? current.target_exam,
     session_mode: parsed.data.session_mode ?? current.session_mode,
@@ -155,11 +159,12 @@ todayRoutes.patch("/profile", async (c) => {
 
   await c.env.DB.prepare(
     `UPDATE user_profile
-     SET phase = ?, target_exam = ?, session_mode = ?, speech_rate = ?, show_hints = ?,
+     SET display_name = ?, phase = ?, target_exam = ?, session_mode = ?, speech_rate = ?, show_hints = ?,
          interests_json = ?, weekly_goal = ?, tts_voice = ?, updated_at = ?
-     WHERE id = 'owner'`
+     WHERE id = ?`
   )
     .bind(
+      next.display_name,
       next.phase,
       next.target_exam,
       next.session_mode,
@@ -168,17 +173,18 @@ todayRoutes.patch("/profile", async (c) => {
       next.interests_json,
       next.weekly_goal,
       next.tts_voice,
-      next.updated_at
+      next.updated_at,
+      userId
     )
     .run();
 
-  const updated = await getOwnerProfile(c.env.DB);
+  const updated = await getUserProfile(c.env.DB, userId);
   return c.json({ profile: updated });
 });
 
 todayRoutes.get("/scenarios", async (c) => {
   const phaseParam = c.req.query("phase");
-  const profile = await getOwnerProfile(c.env.DB);
+  const profile = await getUserProfile(c.env.DB, c.get("userId"));
   const phase: Phase =
     phaseParam === "0" || phaseParam === "1" || phaseParam === "2"
       ? (Number(phaseParam) as Phase)

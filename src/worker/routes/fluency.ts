@@ -8,7 +8,7 @@ import type {
   TimeMachineComparison,
 } from "../../shared/types";
 import { MONOLOGUE_TOPICS } from "../../shared/stage2-topics";
-import { getActivePatterns, getIsoDateUtc, getOwnerProfile } from "../lib/db-helpers";
+import { getActivePatterns, getIsoDateUtc, getUserProfile } from "../lib/db-helpers";
 import {
   getAudioBlob,
   getAudioStorageStats,
@@ -82,10 +82,10 @@ function mapFluencyRow(row: RawFluencyRow): FluencyRecording {
   };
 }
 
-// Serve audio stored in D1 (or optional R2)
+// Serve audio stored in D1 (or optional R2) scoped to owner user_id
 fluencyRoutes.get("/audio/:id", async (c) => {
   const id = c.req.param("id");
-  const blob = await getAudioBlob(c.env, id);
+  const blob = await getAudioBlob(c.env, id, c.get("userId"));
   if (!blob) {
     return c.json({ error: "Аудіозапис не знайдено." }, 404);
   }
@@ -99,7 +99,8 @@ fluencyRoutes.get("/audio/:id", async (c) => {
 });
 
 fluencyRoutes.get("/fluency/topics", async (c) => {
-  const profile = await getOwnerProfile(c.env.DB);
+  const userId = c.get("userId");
+  const profile = await getUserProfile(c.env.DB, userId);
   const phaseParam = c.req.query("phase");
   const phase: Phase =
     phaseParam === "0" || phaseParam === "1" || phaseParam === "2"
@@ -110,9 +111,11 @@ fluencyRoutes.get("/fluency/topics", async (c) => {
   const { results: stats } = await c.env.DB.prepare(
     `SELECT topic_key, COUNT(*) as cnt, MAX(created_at) as last_at
      FROM fluency_recordings
-     WHERE is_checkpoint = 1
+     WHERE user_id = ? AND is_checkpoint = 1
      GROUP BY topic_key`
-  ).all<{ topic_key: string; cnt: number; last_at: string }>();
+  )
+    .bind(userId)
+    .all<{ topic_key: string; cnt: number; last_at: string }>();
 
   const statMap = new Map(stats.map((s) => [s.topic_key, s]));
 
@@ -127,11 +130,12 @@ fluencyRoutes.get("/fluency/topics", async (c) => {
 });
 
 fluencyRoutes.get("/fluency/recordings", async (c) => {
+  const userId = c.get("userId");
   const topicKey = c.req.query("topicKey");
   const checkpointsOnly = c.req.query("checkpointsOnly") === "1";
 
-  let sql = "SELECT * FROM fluency_recordings WHERE 1=1";
-  const binds: unknown[] = [];
+  let sql = "SELECT * FROM fluency_recordings WHERE user_id = ?";
+  const binds: unknown[] = [userId];
 
   if (topicKey) {
     sql += " AND topic_key = ?";
@@ -218,13 +222,15 @@ fluencyRoutes.post("/fluency/recordings", async (c) => {
     );
   }
 
-  const profile = await getOwnerProfile(c.env.DB);
+  const userId = c.get("userId");
+  const profile = await getUserProfile(c.env.DB, userId);
   const meta = parsed.data;
   let audioId: string | null = null;
 
   if (audioBuffer) {
     audioId = await saveAudioBlob(
       c.env,
+      userId,
       audioBuffer,
       audioContentType,
       meta.isCheckpoint
@@ -238,13 +244,14 @@ fluencyRoutes.post("/fluency/recordings", async (c) => {
 
   await c.env.DB.prepare(
     `INSERT INTO fluency_recordings
-     (id, session_date, topic_key, topic_title, round_number, phase, audio_id, duration_ms, transcript,
+     (id, user_id, session_date, topic_key, topic_title, round_number, phase, audio_id, duration_ms, transcript,
       word_count, syllable_count, speech_rate_spm, articulation_rate_spm, mean_length_run,
       pause_count, avg_pause_ms, mid_clause_pause_ratio, is_checkpoint, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
+      userId,
       todayDate,
       meta.topicKey,
       meta.topicTitle,
@@ -267,9 +274,9 @@ fluencyRoutes.post("/fluency/recordings", async (c) => {
     .run();
 
   const saved = await c.env.DB.prepare(
-    "SELECT * FROM fluency_recordings WHERE id = ?"
+    "SELECT * FROM fluency_recordings WHERE id = ? AND user_id = ?"
   )
-    .bind(id)
+    .bind(id, userId)
     .first<RawFluencyRow>();
 
   return c.json({ recording: saved ? mapFluencyRow(saved) : null }, 201);
@@ -303,16 +310,17 @@ fluencyRoutes.post("/fluency/pitstop", async (c) => {
     return c.json({ error: "Не вказано recordingId." }, 400);
   }
 
+  const userId = c.get("userId");
   const row = await c.env.DB.prepare(
-    "SELECT * FROM fluency_recordings WHERE id = ?"
+    "SELECT * FROM fluency_recordings WHERE id = ? AND user_id = ?"
   )
-    .bind(parsed.data.recordingId)
+    .bind(parsed.data.recordingId, userId)
     .first<RawFluencyRow>();
   if (!row) {
     return c.json({ error: "Запис не знайдено." }, 404);
   }
 
-  const activePatterns = await getActivePatterns(c.env.DB);
+  const activePatterns = await getActivePatterns(c.env.DB, userId);
   const prompt = buildMonologuePitstopPrompt(
     row.phase as Phase,
     row.topic_title,
@@ -335,9 +343,9 @@ fluencyRoutes.post("/fluency/pitstop", async (c) => {
     );
 
     await c.env.DB.prepare(
-      "UPDATE fluency_recordings SET pitstop_json = ? WHERE id = ?"
+      "UPDATE fluency_recordings SET pitstop_json = ? WHERE id = ? AND user_id = ?"
     )
-      .bind(JSON.stringify(data), row.id)
+      .bind(JSON.stringify(data), row.id, userId)
       .run();
 
     return c.json({ pitstop: data });
@@ -367,12 +375,13 @@ fluencyRoutes.post("/fluency/compare", async (c) => {
     return c.json({ error: "Обери два записи для порівняння." }, 400);
   }
 
+  const userId = c.get("userId");
   const [olderRow, newerRow] = await Promise.all([
-    c.env.DB.prepare("SELECT * FROM fluency_recordings WHERE id = ?")
-      .bind(parsed.data.olderId)
+    c.env.DB.prepare("SELECT * FROM fluency_recordings WHERE id = ? AND user_id = ?")
+      .bind(parsed.data.olderId, userId)
       .first<RawFluencyRow>(),
-    c.env.DB.prepare("SELECT * FROM fluency_recordings WHERE id = ?")
-      .bind(parsed.data.newerId)
+    c.env.DB.prepare("SELECT * FROM fluency_recordings WHERE id = ? AND user_id = ?")
+      .bind(parsed.data.newerId, userId)
       .first<RawFluencyRow>(),
   ]);
 

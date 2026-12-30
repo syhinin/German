@@ -26,14 +26,17 @@ const MONTH_SHORT_UK = [
 
 radarRoutes.get("/radar", async (c) => {
   const db = c.env.DB;
+  const userId = c.get("userId");
   const { results: patterns } = await db
     .prepare(
       `SELECT * FROM fossilization_patterns
+       WHERE user_id = ?
        ORDER BY
          CASE status WHEN 'active' THEN 0 WHEN 'watching' THEN 1 ELSE 2 END,
          COALESCE(priority_rank, 99) ASC,
          occurrences_30d DESC`
     )
+    .bind(userId)
     .all<FossilizationPattern>();
 
   const active = patterns.filter((p) => p.status === "active");
@@ -67,20 +70,20 @@ radarRoutes.get("/radar", async (c) => {
       .prepare(
         `SELECT session_date, COUNT(*) as cnt
          FROM sessions
-         WHERE session_date >= ? AND session_date <= ?
+         WHERE user_id = ? AND session_date >= ? AND session_date <= ?
            AND (dialogue_done = 1 OR fsrs_done = 1 OR status = 'completed')
          GROUP BY session_date`
       )
-      .bind(startDate, endDate)
+      .bind(userId, startDate, endDate)
       .all<{ session_date: string; cnt: number }>(),
     db
       .prepare(
         `SELECT substr(reviewed_at, 1, 10) as d, COUNT(*) as cnt
          FROM fsrs_review_logs
-         WHERE substr(reviewed_at, 1, 10) >= ? AND substr(reviewed_at, 1, 10) <= ?
+         WHERE user_id = ? AND substr(reviewed_at, 1, 10) >= ? AND substr(reviewed_at, 1, 10) <= ?
          GROUP BY d`
       )
-      .bind(startDate, endDate)
+      .bind(userId, startDate, endDate)
       .all<{ d: string; cnt: number }>(),
   ]);
 
@@ -149,17 +152,19 @@ radarRoutes.post("/radar", async (c) => {
     return c.json({ error: "Заповни опис помилки та приклади." }, 400);
   }
 
+  const userId = c.get("userId");
   const code = `custom_${crypto.randomUUID().slice(0, 8)}`;
   const id = crypto.randomUUID();
   const nowIso = new Date().toISOString();
 
   await c.env.DB.prepare(
     `INSERT INTO fossilization_patterns
-     (id, code, title_uk, title_de, category, priority_rank, status, example_wrong, example_right, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     (id, user_id, code, title_uk, title_de, category, priority_rank, status, example_wrong, example_right, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
+      userId,
       code,
       parsed.data.title_uk.trim(),
       parsed.data.title_de.trim(),
@@ -173,9 +178,9 @@ radarRoutes.post("/radar", async (c) => {
     .run();
 
   const pattern = await c.env.DB.prepare(
-    "SELECT * FROM fossilization_patterns WHERE id = ?"
+    "SELECT * FROM fossilization_patterns WHERE id = ? AND user_id = ?"
   )
-    .bind(id)
+    .bind(id, userId)
     .first<FossilizationPattern>();
 
   return c.json({ pattern }, 201);
@@ -188,15 +193,16 @@ const PatchPatternSchema = z.object({
 
 radarRoutes.patch("/radar/:id", async (c) => {
   const id = c.req.param("id");
+  const userId = c.get("userId");
   const parsed = PatchPatternSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) {
     return c.json({ error: "Некоректне оновлення патерна." }, 400);
   }
 
   const existing = await c.env.DB.prepare(
-    "SELECT * FROM fossilization_patterns WHERE id = ?"
+    "SELECT * FROM fossilization_patterns WHERE id = ? AND user_id = ?"
   )
-    .bind(id)
+    .bind(id, userId)
     .first<FossilizationPattern>();
   if (!existing) {
     return c.json({ error: "Патерн не знайдено." }, 404);
@@ -211,15 +217,15 @@ radarRoutes.patch("/radar/:id", async (c) => {
       : null;
 
   await c.env.DB.prepare(
-    "UPDATE fossilization_patterns SET status = ?, priority_rank = ? WHERE id = ?"
+    "UPDATE fossilization_patterns SET status = ?, priority_rank = ? WHERE id = ? AND user_id = ?"
   )
-    .bind(status, priorityRank, id)
+    .bind(status, priorityRank, id, userId)
     .run();
 
   const updated = await c.env.DB.prepare(
-    "SELECT * FROM fossilization_patterns WHERE id = ?"
+    "SELECT * FROM fossilization_patterns WHERE id = ? AND user_id = ?"
   )
-    .bind(id)
+    .bind(id, userId)
     .first<FossilizationPattern>();
 
   return c.json({ pattern: updated });

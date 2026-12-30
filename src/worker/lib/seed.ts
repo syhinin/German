@@ -1,3 +1,233 @@
+import type { Phase } from "../../shared/types";
+
+const STARTER_PATTERNS = [
+  {
+    code: "satzklammer_nebensatz",
+    title_uk: "Дієслово в кінці підрядного речення",
+    title_de: "Verbendstellung im Nebensatz (weil/dass/wenn/obwohl)",
+    category: "syntax",
+    priority_rank: 1,
+    status: "active",
+    example_wrong: "Ich komme heute später, weil ich habe einen Termin.",
+    example_right: "Ich komme heute später, weil ich einen Termin habe.",
+  },
+  {
+    code: "kasus_wechselpraep",
+    title_uk: "Відмінки після прийменників та керування дієслів",
+    title_de: "Kasus nach Präpositionen & Verben",
+    category: "grammar",
+    priority_rank: 2,
+    status: "active",
+    example_wrong: "Ich warte auf dem Bus und denke an meinem Urlaub.",
+    example_right: "Ich warte auf den Bus und denke an meinen Urlaub.",
+  },
+  {
+    code: "artikel_gender",
+    title_uk: "Артиклі та рід іменників у сталих чанках",
+    title_de: "Genus & Artikel in Chunks",
+    category: "lexis",
+    priority_rank: 3,
+    status: "active",
+    example_wrong: "Ich habe eine Problem mit das Internet.",
+    example_right: "Ich habe ein Problem mit dem Internet.",
+  },
+  {
+    code: "nvv_overuse_machen",
+    title_uk: "Надмірне вживання «machen» замість точних NVV",
+    title_de: "Funktionsverbgefüge statt machen/haben",
+    category: "lexis",
+    priority_rank: null,
+    status: "watching",
+    example_wrong: "Wir müssen morgen eine Entscheidung machen.",
+    example_right: "Wir müssen morgen eine Entscheidung treffen.",
+  },
+  {
+    code: "modalpartikeln",
+    title_uk: "Модальні частки у живій розмові",
+    title_de: "Modalpartikeln (doch, ja, halt, eigentlich)",
+    category: "pragmatics",
+    priority_rank: null,
+    status: "watching",
+    example_wrong: "Das ist nicht so schwer. Komm mit!",
+    example_right: "Das ist doch eigentlich gar nicht so schwer. Komm einfach mal mit!",
+  },
+  {
+    code: "konjunktiv_passiv",
+    title_uk: "Konjunktiv I/II та замінники пасиву",
+    title_de: "Konjunktiv & Passiv-Ersatzformen",
+    category: "grammar",
+    priority_rank: null,
+    status: "watching",
+    example_wrong: "Dieses Gesetz kann man nicht einfach ändern.",
+    example_right: "Dieses Gesetz lässt sich nicht ohne Weiteres ändern.",
+  },
+] as const;
+
+const STARTER_CARDS = [
+  {
+    key: "1",
+    phrase_de: "warten auf (+ Akk)",
+    article_or_pattern: "warten auf den/die/das",
+    translation_uk: "чекати на когось/щось",
+    context_sentence: "Ich warte schon seit zehn Minuten auf den Bus.",
+    register: "standard",
+  },
+  {
+    key: "2",
+    phrase_de: "eine Entscheidung treffen",
+    article_or_pattern: "die Entscheidung (f)",
+    translation_uk: "ухвалити рішення",
+    context_sentence: "Wir müssen heute eine wichtige Entscheidung treffen.",
+    register: "standard",
+  },
+  {
+    key: "3",
+    phrase_de: "Bescheid geben (+ Dat)",
+    article_or_pattern: "jdm. Bescheid geben",
+    translation_uk: "повідомити / дати знати комусь",
+    context_sentence: "Ich gebe dir morgen früh kurz Bescheid.",
+    register: "standard",
+  },
+  {
+    key: "4",
+    phrase_de: "sich freuen auf / über (+ Akk)",
+    article_or_pattern: "auf = майбутнє, über = теперішнє",
+    translation_uk: "радіти чомусь / чекати з радістю",
+    context_sentence: "Ich freue mich sehr auf das Wochenende in den Bergen.",
+    register: "standard",
+  },
+  {
+    key: "5",
+    phrase_de: "Lust haben auf (+ Akk)",
+    article_or_pattern: "die Lust (f)",
+    translation_uk: "мати бажання щось зробити",
+    context_sentence: "Hast du heute Abend Lust auf einen kurzen Spaziergang?",
+    register: "umgangssprache",
+  },
+  {
+    key: "6",
+    phrase_de: "einen Termin vereinbaren",
+    article_or_pattern: "der Termin (m)",
+    translation_uk: "домовитися про зустріч / візит",
+    context_sentence: "Ich möchte einen Termin mit dem Handwerker vereinbaren.",
+    register: "standard",
+  },
+  {
+    key: "7",
+    phrase_de: "Es kommt darauf an, ob ...",
+    article_or_pattern: "auf etwas ankommen (Nebensatz)",
+    translation_uk: "це залежить від того, чи...",
+    context_sentence: "Es kommt darauf an, ob wir heute genug Zeit haben.",
+    register: "standard",
+  },
+  {
+    key: "8",
+    phrase_de: "einen Vorschlag machen",
+    article_or_pattern: "der Vorschlag (m)",
+    translation_uk: "внести пропозицію",
+    context_sentence: "Darf ich dazu einen kurzen Vorschlag machen?",
+    register: "standard",
+  },
+] as const;
+
+function buildStarterUserStatements(
+  db: D1Database,
+  userId: string,
+  phase: Phase,
+  now: string
+): D1PreparedStatement[] {
+  const idPrefix = userId === "owner" ? "" : `${userId}-`;
+  const statements: D1PreparedStatement[] = [];
+
+  for (const p of STARTER_PATTERNS) {
+    const id =
+      userId === "owner"
+        ? `fp-${p.code.split("_")[0]}`
+        : `${idPrefix}fp-${p.code}`;
+    statements.push(
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO fossilization_patterns
+           (id, user_id, code, title_uk, title_de, category, priority_rank, status, example_wrong, example_right, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          id,
+          userId,
+          p.code,
+          p.title_uk,
+          p.title_de,
+          p.category,
+          p.priority_rank,
+          p.status,
+          p.example_wrong,
+          p.example_right,
+          now
+        )
+    );
+  }
+
+  for (const c of STARTER_CARDS) {
+    const id = `${idPrefix}card-seed-${c.key}`;
+    statements.push(
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO fsrs_cards
+           (id, user_id, phrase_de, article_or_pattern, translation_uk, context_sentence, register, phase, due, stability, difficulty, elapsed_days, scheduled_days, learning_steps, reps, lapses, state, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 0, 0, ?)`
+        )
+        .bind(
+          id,
+          userId,
+          c.phrase_de,
+          c.article_or_pattern,
+          c.translation_uk,
+          c.context_sentence,
+          c.register,
+          phase,
+          now,
+          now
+        )
+    );
+  }
+
+  return statements;
+}
+
+export async function seedNewMember(
+  db: D1Database,
+  opts: {
+    userId: string;
+    displayName: string;
+    phase: Phase;
+    telegramUserId: string;
+    telegramChatId: string;
+  }
+): Promise<void> {
+  const now = new Date().toISOString();
+  const showHints = opts.phase < 2 ? 1 : 0;
+
+  await db.batch([
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO user_profile
+         (id, role, display_name, telegram_user_id, telegram_chat_id, phase, target_exam, session_mode, speech_rate, show_hints, interests_json, weekly_goal, tts_voice, updated_at)
+         VALUES (?, 'member', ?, ?, ?, ?, 'universal', '20+10', 0.9, ?, ?, 6, 'de-DE-KatjaNeural', ?)`
+      )
+      .bind(
+        opts.userId,
+        opts.displayName.trim() || "Учасник",
+        opts.telegramUserId,
+        opts.telegramChatId,
+        opts.phase,
+        showHints,
+        JSON.stringify(["IT & Arbeit", "Alltag in DACH", "Reisen & Kultur"]),
+        now
+      ),
+    ...buildStarterUserStatements(db, opts.userId, opts.phase, now),
+  ]);
+}
+
 export async function ensureSeeded(db: D1Database): Promise<void> {
   const existingProfile = await db
     .prepare("SELECT id FROM user_profile WHERE id = 'owner'")
@@ -10,27 +240,15 @@ export async function ensureSeeded(db: D1Database): Promise<void> {
       db
         .prepare(
           `INSERT OR IGNORE INTO user_profile
-          (id, phase, target_exam, session_mode, speech_rate, show_hints, interests_json, weekly_goal, tts_voice, updated_at)
-          VALUES ('owner', 0, 'universal', '20+10', 0.9, 1, ?, 6, 'de-DE-KatjaNeural', ?)`
+          (id, role, display_name, phase, target_exam, session_mode, speech_rate, show_hints, interests_json, weekly_goal, tts_voice, updated_at)
+          VALUES ('owner', 'owner', 'Власник', 0, 'universal', '20+10', 0.9, 1, ?, 6, 'de-DE-KatjaNeural', ?)`
         )
         .bind(
           JSON.stringify(["IT & Arbeit", "Alltag in DACH", "Reisen & Kultur"]),
           now
         ),
 
-      db
-        .prepare(
-          `INSERT OR IGNORE INTO fossilization_patterns
-          (id, code, title_uk, title_de, category, priority_rank, status, example_wrong, example_right, created_at)
-          VALUES
-          ('fp-satzklammer', 'satzklammer_nebensatz', 'Дієслово в кінці підрядного речення', 'Verbendstellung im Nebensatz (weil/dass/wenn/obwohl)', 'syntax', 1, 'active', 'Ich komme heute später, weil ich habe einen Termin.', 'Ich komme heute später, weil ich einen Termin habe.', ?),
-          ('fp-kasus', 'kasus_wechselpraep', 'Відмінки після прийменників та керування дієслів', 'Kasus nach Präpositionen & Verben', 'grammar', 2, 'active', 'Ich warte auf dem Bus und denke an meinem Urlaub.', 'Ich warte auf den Bus und denke an meinen Urlaub.', ?),
-          ('fp-artikel', 'artikel_gender', 'Артиклі та рід іменників у сталих чанках', 'Genus & Artikel in Chunks', 'lexis', 3, 'active', 'Ich habe eine Problem mit das Internet.', 'Ich habe ein Problem mit dem Internet.', ?),
-          ('fp-nvv', 'nvv_overuse_machen', 'Надмірне вживання «machen» замість точних NVV', 'Funktionsverbgefüge statt machen/haben', 'lexis', NULL, 'watching', 'Wir müssen morgen eine Entscheidung machen.', 'Wir müssen morgen eine Entscheidung treffen.', ?),
-          ('fp-partikeln', 'modalpartikeln', 'Модальні частки у живій розмові', 'Modalpartikeln (doch, ja, halt, eigentlich)', 'pragmatics', NULL, 'watching', 'Das ist nicht so schwer. Komm mit!', 'Das ist doch eigentlich gar nicht so schwer. Komm einfach mal mit!', ?),
-          ('fp-konjunktiv', 'konjunktiv_passiv', 'Konjunktiv I/II та замінники пасиву', 'Konjunktiv & Passiv-Ersatzformen', 'grammar', NULL, 'watching', 'Dieses Gesetz kann man nicht einfach ändern.', 'Dieses Gesetz lässt sich nicht ohne Weiteres ändern.', ?)`
-        )
-        .bind(now, now, now, now, now, now),
+      ...buildStarterUserStatements(db, "owner", 0, now),
 
       db
         .prepare(
@@ -117,31 +335,6 @@ export async function ensureSeeded(db: D1Database): Promise<void> {
             "Aus meiner Sicht sollte man ... stärker in Betracht ziehen."
           ]),
           now
-        ),
-
-      db
-        .prepare(
-          `INSERT OR IGNORE INTO fsrs_cards
-          (id, phrase_de, article_or_pattern, translation_uk, context_sentence, register, phase, due, stability, difficulty, elapsed_days, scheduled_days, learning_steps, reps, lapses, state, created_at)
-          VALUES
-          ('card-seed-1', 'warten auf (+ Akk)', 'warten auf den/die/das', 'чекати на когось/щось', 'Ich warte schon seit zehn Minuten auf den Bus.', 'standard', 0, ?, 0, 0, 0, 0, 0, 0, 0, 0, ?),
-          ('card-seed-2', 'eine Entscheidung treffen', 'die Entscheidung (f)', 'ухвалити рішення', 'Wir müssen heute eine wichtige Entscheidung treffen.', 'standard', 0, ?, 0, 0, 0, 0, 0, 0, 0, 0, ?),
-          ('card-seed-3', 'Bescheid geben (+ Dat)', 'jdm. Bescheid geben', 'повідомити / дати знати комусь', 'Ich gebe dir morgen früh kurz Bescheid.', 'standard', 0, ?, 0, 0, 0, 0, 0, 0, 0, 0, ?),
-          ('card-seed-4', 'sich freuen auf / über (+ Akk)', 'auf = майбутнє, über = теперішнє', 'радіти чомусь / чекати з радістю', 'Ich freue mich sehr auf das Wochenende in den Bergen.', 'standard', 0, ?, 0, 0, 0, 0, 0, 0, 0, 0, ?),
-          ('card-seed-5', 'Lust haben auf (+ Akk)', 'die Lust (f)', 'мати бажання щось зробити', 'Hast du heute Abend Lust auf einen kurzen Spaziergang?', 'umgangssprache', 0, ?, 0, 0, 0, 0, 0, 0, 0, 0, ?),
-          ('card-seed-6', 'einen Termin vereinbaren', 'der Termin (m)', 'домовитися про зустріч / візит', 'Ich möchte einen Termin mit dem Handwerker vereinbaren.', 'standard', 0, ?, 0, 0, 0, 0, 0, 0, 0, 0, ?),
-          ('card-seed-7', 'Es kommt darauf an, ob ...', 'auf etwas ankommen (Nebensatz)', 'це залежить від того, чи...', 'Es kommt darauf an, ob wir heute genug Zeit haben.', 'standard', 0, ?, 0, 0, 0, 0, 0, 0, 0, 0, ?),
-          ('card-seed-8', 'einen Vorschlag machen', 'der Vorschlag (m)', 'внести пропозицію', 'Darf ich dazu einen kurzen Vorschlag machen?', 'standard', 0, ?, 0, 0, 0, 0, 0, 0, 0, 0, ?)`
-        )
-        .bind(
-          now, now,
-          now, now,
-          now, now,
-          now, now,
-          now, now,
-          now, now,
-          now, now,
-          now, now
         ),
     ]);
   }

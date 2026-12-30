@@ -15,4 +15,6 @@ export interface AppVariables {
   authMode: "telegram-or-pin" | "pin" | "telegram" | "open-dev";
   authenticatedVia: "telegram" | "pin" | "open-dev";
   telegramUserId?: string;
+  userId: string;
+  userRole: "owner" | "member";
 }

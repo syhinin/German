@@ -4,9 +4,13 @@ import {
   Copy,
   Download,
   FileText,
+  Link2,
   Settings,
   Sparkles,
+  Trash2,
   Upload,
+  UserPlus,
+  Users,
 } from "lucide-react";
 import { apiFetch } from "../lib/api";
 import { hapticNotify } from "../lib/telegram";
@@ -16,6 +20,8 @@ import {
   PHASE_META,
   TTS_VOICES,
   type ContentPackSummary,
+  type FamilyInvite,
+  type FamilyPayload,
   type HealthPayload,
   type Phase,
   type SessionMode,
@@ -55,6 +61,24 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
   const [savingSettings, setSavingSettings] = useState(false);
   const [savedOk, setSavedOk] = useState(false);
 
+  // Family & Telegram Invites (owner only)
+  const [family, setFamily] = useState<FamilyPayload | null>(null);
+  const [inviteLabel, setInviteLabel] = useState("");
+  const [invitePhase, setInvitePhase] = useState<Phase>(0);
+  const [creatingInvite, setCreatingInvite] = useState(false);
+  const [copiedInviteCode, setCopiedInviteCode] = useState<string | null>(null);
+  const [familyMsg, setFamilyMsg] = useState<string | null>(null);
+
+  const loadFamily = useCallback(async () => {
+    if (profile.role !== "owner") return;
+    try {
+      const data = await apiFetch<FamilyPayload>("/api/family");
+      setFamily(data);
+    } catch {
+      // ignore if unauthorized or offline
+    }
+  }, [profile.role]);
+
   const loadPrompt = useCallback(async (kind: "weekly_pack" | "weekly_review") => {
     setError(null);
     try {
@@ -86,11 +110,96 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
 
   useEffect(() => {
     void loadPacks();
+    void loadFamily();
     void fetch("/api/health")
       .then((r) => r.json())
       .then((d: HealthPayload) => setHealth(d))
       .catch(() => null);
-  }, [loadPacks]);
+  }, [loadPacks, loadFamily]);
+
+  const handleCreateInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const label = inviteLabel.trim();
+    if (!label || creatingInvite) return;
+    setError(null);
+    setFamilyMsg(null);
+    setCreatingInvite(true);
+    try {
+      const res = await apiFetch<{ invite: FamilyInvite }>("/api/family/invites", {
+        method: "POST",
+        body: JSON.stringify({
+          label,
+          initialPhase: invitePhase,
+          maxUses: 1,
+          expiresDays: 7,
+        }),
+      });
+      setInviteLabel("");
+      hapticNotify("success");
+      setFamilyMsg(
+        res.invite.deep_link
+          ? `Запрошення для «${res.invite.label}» створено! Скопіюй посилання та надішли в Telegram.`
+          : `Код запрошення ${res.invite.code} створено.`
+      );
+      await loadFamily();
+    } catch (err) {
+      hapticNotify("error");
+      setError(
+        err instanceof Error ? err.message : "Не вдалося створити запрошення."
+      );
+    } finally {
+      setCreatingInvite(false);
+    }
+  };
+
+  const handleCopyInvite = async (inv: FamilyInvite) => {
+    const value = inv.deep_link ?? inv.code;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedInviteCode(inv.code);
+      hapticNotify("success");
+      setTimeout(() => setCopiedInviteCode(null), 2000);
+    } catch {
+      setError(`Скопіюй вручну: ${value}`);
+    }
+  };
+
+  const handleDeleteInvite = async (code: string) => {
+    setError(null);
+    try {
+      await apiFetch(`/api/family/invites/${encodeURIComponent(code)}`, {
+        method: "DELETE",
+      });
+      hapticNotify("success");
+      await loadFamily();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Не вдалося видалити запрошення."
+      );
+    }
+  };
+
+  const handleRemoveMember = async (memberId: string, name: string) => {
+    if (
+      !window.confirm(
+        `Видалити учасника «${name}» та всі його картки, сесії й записи?`
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      await apiFetch(`/api/family/members/${encodeURIComponent(memberId)}`, {
+        method: "DELETE",
+      });
+      hapticNotify("success");
+      await loadFamily();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Не вдалося видалити учасника."
+      );
+    }
+  };
 
   const copyPrompt = async () => {
     try {
@@ -202,6 +311,215 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
         <div className="badge-danger rounded-xl px-3.5 py-2.5 text-xs font-medium">
           {error}
         </div>
+      )}
+
+      {/* Family & Telegram Invites (Owner Only) */}
+      {profile.role === "owner" && (
+        <section className="card space-y-4 p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-1.5 text-base font-bold">
+                <Users className="h-4 w-4" style={{ color: "var(--accent)" }} />
+                Сім’я та запрошення (Telegram)
+              </h2>
+              <p className="text-secondary mt-0.5 text-xs">
+                Створи одноразове посилання для братів. Кожен отримає власний
+                приватний простір (FSRS, діалоги, Радар, аудіо).
+              </p>
+            </div>
+            {family?.botUsername && (
+              <span className="badge-accent shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
+                @{family.botUsername}
+              </span>
+            )}
+          </div>
+
+          <form
+            onSubmit={handleCreateInvite}
+            className="grid gap-2.5 sm:grid-cols-[1fr_170px_auto]"
+          >
+            <input
+              type="text"
+              value={inviteLabel}
+              onChange={(e) => setInviteLabel(e.target.value)}
+              placeholder="Ім’я (наприклад, Брат 1)"
+              maxLength={50}
+              className="input-field w-full px-3.5 py-2 text-sm"
+            />
+            <CustomSelect
+              value={String(invitePhase)}
+              options={phaseOptions}
+              onChange={(val) => setInvitePhase(Number(val) as Phase)}
+              ariaLabel="Стартова фаза для запрошеного"
+            />
+            <button
+              type="submit"
+              disabled={creatingInvite || !inviteLabel.trim()}
+              className="btn-primary flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              {creatingInvite ? "Створюю..." : "Запросити"}
+            </button>
+          </form>
+
+          {familyMsg && (
+            <div className="badge-success rounded-xl px-3 py-2 text-xs font-medium">
+              {familyMsg}
+            </div>
+          )}
+
+          {family && family.invites.length > 0 && (
+            <div className="space-y-2">
+              <div className="text-muted text-[11px] font-semibold uppercase tracking-wider">
+                Посилання-запрошення
+              </div>
+              {family.invites.map((inv) => {
+                const isExpired = new Date(inv.expires_at).getTime() <= Date.now();
+                const isUsed = inv.uses_count >= inv.max_uses;
+                const phaseLabel =
+                  inv.initial_phase === 0
+                    ? "A2 → B1"
+                    : inv.initial_phase === 1
+                    ? "B1 → B2"
+                    : "B2 → C1";
+                const expDate = inv.expires_at.slice(0, 10);
+
+                return (
+                  <div
+                    key={inv.code}
+                    className="card-subtle flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-sm font-semibold">{inv.label}</span>
+                        <span className="badge-accent rounded-full px-2 py-0.5 text-[10px] font-semibold">
+                          {phaseLabel}
+                        </span>
+                        <span
+                          className={
+                            isUsed
+                              ? "badge-success rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                              : isExpired
+                              ? "badge-danger rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                              : "badge-warning rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                          }
+                        >
+                          {isUsed
+                            ? `Активовано (${inv.uses_count}/${inv.max_uses})`
+                            : isExpired
+                            ? "Прострочено"
+                            : `Очікує (${inv.uses_count}/${inv.max_uses})`}
+                        </span>
+                      </div>
+                      <div className="text-muted flex flex-wrap items-center gap-2 text-[11px]">
+                        <span className="font-mono">{inv.code}</span>
+                        <span>· діє до {expDate}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {!isUsed && !isExpired && (
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyInvite(inv)}
+                          className="btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold"
+                        >
+                          {copiedInviteCode === inv.code ? (
+                            <>
+                              <Check className="h-3.5 w-3.5" style={{ color: "var(--success-solid)" }} />
+                              Скопійовано
+                            </>
+                          ) : (
+                            <>
+                              <Link2 className="h-3.5 w-3.5" />
+                              Копіювати посилання
+                            </>
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteInvite(inv.code)}
+                        className="btn-secondary flex h-8 w-8 items-center justify-center rounded-lg"
+                        title="Видалити запрошення"
+                        aria-label="Видалити запрошення"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" style={{ color: "var(--danger-solid)" }} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {family && (
+            <div className="space-y-2 pt-1">
+              <div className="text-muted text-[11px] font-semibold uppercase tracking-wider">
+                Учасники ({family.members.length})
+              </div>
+              {family.members.map((m) => (
+                <div
+                  key={m.id}
+                  className="card-subtle flex items-center justify-between gap-2 px-3 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{
+                          backgroundColor: m.telegram_connected
+                            ? "var(--success-solid)"
+                            : "var(--warning-solid)",
+                        }}
+                        title={
+                          m.telegram_connected
+                            ? "Telegram підключено"
+                            : "Telegram ще не підключено"
+                        }
+                      />
+                      <span className="text-sm font-semibold">
+                        {m.display_name}
+                      </span>
+                      <span
+                        className={
+                          m.role === "owner"
+                            ? "badge-accent rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                            : "badge-success rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                        }
+                      >
+                        {m.role === "owner" ? "Власник" : "Учасник"}
+                      </span>
+                      <span className="text-muted text-[11px]">
+                        {m.phase === 0
+                          ? "A2→B1"
+                          : m.phase === 1
+                          ? "B1→B2"
+                          : "B2→C1"}
+                      </span>
+                    </div>
+                    <div className="text-secondary mt-0.5 text-[11px]">
+                      Карток FSRS: {m.cards_count} · Сесій за 7 днів:{" "}
+                      {m.sessions_7d}
+                    </div>
+                  </div>
+
+                  {m.role !== "owner" && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRemoveMember(m.id, m.display_name)}
+                      className="btn-secondary flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+                      title={`Видалити ${m.display_name}`}
+                      aria-label={`Видалити ${m.display_name}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" style={{ color: "var(--danger-solid)" }} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {/* Gemini Pro Content Bridge */}

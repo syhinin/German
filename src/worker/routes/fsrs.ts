@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AppEnv, AppVariables } from "../types";
 import type { FsrsCard, FsrsDueCard } from "../../shared/types";
 import { getIntervalPreviews, scheduleReview } from "../lib/fsrs";
-import { getIsoDateUtc, getOwnerProfile } from "../lib/db-helpers";
+import { getIsoDateUtc, getUserProfile } from "../lib/db-helpers";
 
 export const fsrsRoutes = new Hono<{
   Bindings: AppEnv;
@@ -12,6 +12,7 @@ export const fsrsRoutes = new Hono<{
 
 fsrsRoutes.get("/fsrs/due", async (c) => {
   const db = c.env.DB;
+  const userId = c.get("userId");
   const now = new Date();
   const nowIso = now.toISOString();
   const todayDate = getIsoDateUtc(now);
@@ -20,20 +21,25 @@ fsrsRoutes.get("/fsrs/due", async (c) => {
     db
       .prepare(
         `SELECT * FROM fsrs_cards
-         WHERE due <= ?
+         WHERE user_id = ? AND due <= ?
          ORDER BY due ASC
          LIMIT 35`
       )
-      .bind(nowIso)
+      .bind(userId, nowIso)
       .all<FsrsCard>(),
-    db.prepare("SELECT COUNT(*) as cnt FROM fsrs_cards").first<{ cnt: number }>(),
     db
-      .prepare("SELECT COUNT(*) as cnt FROM fsrs_cards WHERE due <= ?")
-      .bind(nowIso)
+      .prepare("SELECT COUNT(*) as cnt FROM fsrs_cards WHERE user_id = ?")
+      .bind(userId)
       .first<{ cnt: number }>(),
     db
-      .prepare("SELECT COUNT(*) as cnt FROM fsrs_review_logs WHERE reviewed_at >= ?")
-      .bind(`${todayDate}T00:00:00.000Z`)
+      .prepare("SELECT COUNT(*) as cnt FROM fsrs_cards WHERE user_id = ? AND due <= ?")
+      .bind(userId, nowIso)
+      .first<{ cnt: number }>(),
+    db
+      .prepare(
+        "SELECT COUNT(*) as cnt FROM fsrs_review_logs WHERE user_id = ? AND reviewed_at >= ?"
+      )
+      .bind(userId, `${todayDate}T00:00:00.000Z`)
       .first<{ cnt: number }>(),
   ]);
 
@@ -53,10 +59,13 @@ fsrsRoutes.get("/fsrs/due", async (c) => {
 });
 
 fsrsRoutes.get("/fsrs/cards", async (c) => {
+  const userId = c.get("userId");
   const search = (c.req.query("q") ?? "").trim().toLowerCase();
   const { results } = await c.env.DB.prepare(
-    "SELECT * FROM fsrs_cards ORDER BY due ASC LIMIT 300"
-  ).all<FsrsCard>();
+    "SELECT * FROM fsrs_cards WHERE user_id = ? ORDER BY due ASC LIMIT 300"
+  )
+    .bind(userId)
+    .all<FsrsCard>();
 
   const filtered = search
     ? results.filter(
@@ -87,17 +96,19 @@ fsrsRoutes.post("/fsrs/cards", async (c) => {
     return c.json({ error: "Заповни фразу німецькою, переклад і приклад." }, 400);
   }
 
-  const profile = await getOwnerProfile(c.env.DB);
+  const userId = c.get("userId");
+  const profile = await getUserProfile(c.env.DB, userId);
   const nowIso = new Date().toISOString();
   const id = crypto.randomUUID();
 
   await c.env.DB.prepare(
     `INSERT INTO fsrs_cards
-     (id, phrase_de, article_or_pattern, translation_uk, context_sentence, register, phase, due, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     (id, user_id, phrase_de, article_or_pattern, translation_uk, context_sentence, register, phase, due, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
+      userId,
       parsed.data.phrase_de.trim(),
       parsed.data.article_or_pattern.trim(),
       parsed.data.translation_uk.trim(),
@@ -109,8 +120,10 @@ fsrsRoutes.post("/fsrs/cards", async (c) => {
     )
     .run();
 
-  const card = await c.env.DB.prepare("SELECT * FROM fsrs_cards WHERE id = ?")
-    .bind(id)
+  const card = await c.env.DB.prepare(
+    "SELECT * FROM fsrs_cards WHERE id = ? AND user_id = ?"
+  )
+    .bind(id, userId)
     .first<FsrsCard>();
 
   return c.json({ card }, 201);
@@ -118,8 +131,15 @@ fsrsRoutes.post("/fsrs/cards", async (c) => {
 
 fsrsRoutes.delete("/fsrs/cards/:id", async (c) => {
   const id = c.req.param("id");
-  await c.env.DB.prepare("DELETE FROM fsrs_cards WHERE id = ?").bind(id).run();
-  await c.env.DB.prepare("DELETE FROM fsrs_review_logs WHERE card_id = ?").bind(id).run();
+  const userId = c.get("userId");
+  await c.env.DB.prepare("DELETE FROM fsrs_cards WHERE id = ? AND user_id = ?")
+    .bind(id, userId)
+    .run();
+  await c.env.DB.prepare(
+    "DELETE FROM fsrs_review_logs WHERE card_id = ? AND user_id = ?"
+  )
+    .bind(id, userId)
+    .run();
   return c.json({ ok: true });
 });
 
@@ -136,9 +156,10 @@ fsrsRoutes.post("/fsrs/review", async (c) => {
   }
 
   const db = c.env.DB;
+  const userId = c.get("userId");
   const card = await db
-    .prepare("SELECT * FROM fsrs_cards WHERE id = ?")
-    .bind(parsed.data.cardId)
+    .prepare("SELECT * FROM fsrs_cards WHERE id = ? AND user_id = ?")
+    .bind(parsed.data.cardId, userId)
     .first<FsrsCard>();
 
   if (!card) {
@@ -154,7 +175,7 @@ fsrsRoutes.post("/fsrs/review", async (c) => {
         `UPDATE fsrs_cards
          SET due = ?, stability = ?, difficulty = ?, elapsed_days = ?, scheduled_days = ?,
              learning_steps = ?, reps = ?, lapses = ?, state = ?, last_review = ?
-         WHERE id = ?`
+         WHERE id = ? AND user_id = ?`
       )
       .bind(
         update.due,
@@ -167,15 +188,17 @@ fsrsRoutes.post("/fsrs/review", async (c) => {
         update.lapses,
         update.state,
         update.last_review,
-        card.id
+        card.id,
+        userId
       ),
     db
       .prepare(
-        `INSERT INTO fsrs_review_logs (id, card_id, rating, spoken_transcript, reviewed_at)
-         VALUES (?, ?, ?, ?, ?)`
+        `INSERT INTO fsrs_review_logs (id, user_id, card_id, rating, spoken_transcript, reviewed_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
       )
       .bind(
         crypto.randomUUID(),
+        userId,
         card.id,
         parsed.data.rating,
         parsed.data.spokenTranscript ?? null,
@@ -187,19 +210,21 @@ fsrsRoutes.post("/fsrs/review", async (c) => {
   const todayDate = getIsoDateUtc(now);
   const [reviewedToday, remainingDue] = await Promise.all([
     db
-      .prepare("SELECT COUNT(*) as cnt FROM fsrs_review_logs WHERE reviewed_at >= ?")
-      .bind(`${todayDate}T00:00:00.000Z`)
+      .prepare(
+        "SELECT COUNT(*) as cnt FROM fsrs_review_logs WHERE user_id = ? AND reviewed_at >= ?"
+      )
+      .bind(userId, `${todayDate}T00:00:00.000Z`)
       .first<{ cnt: number }>(),
     db
-      .prepare("SELECT COUNT(*) as cnt FROM fsrs_cards WHERE due <= ?")
-      .bind(now.toISOString())
+      .prepare("SELECT COUNT(*) as cnt FROM fsrs_cards WHERE user_id = ? AND due <= ?")
+      .bind(userId, now.toISOString())
       .first<{ cnt: number }>(),
   ]);
 
   if ((reviewedToday?.cnt ?? 0) >= 5 || (remainingDue?.cnt ?? 0) === 0) {
     await db
-      .prepare("UPDATE sessions SET fsrs_done = 1 WHERE session_date = ?")
-      .bind(todayDate)
+      .prepare("UPDATE sessions SET fsrs_done = 1 WHERE user_id = ? AND session_date = ?")
+      .bind(userId, todayDate)
       .run();
   }
 

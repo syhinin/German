@@ -4,8 +4,8 @@ import type { AppEnv, AppVariables } from "../types";
 import { ACCENT_TO_VOICE, type ContentPackSummary, type SelfRepairItem } from "../../shared/types";
 import {
   getActivePatterns,
-  getOwnerProfile,
   getRecentCards,
+  getUserProfile,
 } from "../lib/db-helpers";
 import { buildGeminiBridgePrompt } from "../lib/prompts";
 import { parseContentPackJson } from "../lib/bridge-schema";
@@ -21,18 +21,20 @@ bridgeRoutes.get("/bridge/prompt", async (c) => {
     typeParam === "weekly_review" ? "weekly_review" : "weekly_pack";
 
   const db = c.env.DB;
+  const userId = c.get("userId");
   const [profile, activePatterns, recentCards] = await Promise.all([
-    getOwnerProfile(db),
-    getActivePatterns(db),
-    getRecentCards(db, 25),
+    getUserProfile(db, userId),
+    getActivePatterns(db, userId),
+    getRecentCards(db, userId, 25),
   ]);
 
   const recentErrors: { wrongQuote: string; targetRight: string; patternCode: string }[] = [];
   if (kind === "weekly_review") {
     const { results: sessionRows } = await db
       .prepare(
-        "SELECT review_items_json FROM sessions ORDER BY started_at DESC LIMIT 8"
+        "SELECT review_items_json FROM sessions WHERE user_id = ? ORDER BY started_at DESC LIMIT 8"
       )
+      .bind(userId)
       .all<{ review_items_json: string }>();
 
     for (const row of sessionRows) {
@@ -119,10 +121,11 @@ bridgeRoutes.post("/bridge/import", async (c) => {
   }
 
   let insertedCards = 0;
+  const userId = c.get("userId");
   for (const card of pack.cards) {
     const existing = await db
-      .prepare("SELECT id FROM fsrs_cards WHERE LOWER(phrase_de) = LOWER(?)")
-      .bind(card.phrase_de.trim())
+      .prepare("SELECT id FROM fsrs_cards WHERE user_id = ? AND LOWER(phrase_de) = LOWER(?)")
+      .bind(userId, card.phrase_de.trim())
       .first<{ id: string }>();
 
     if (!existing) {
@@ -131,11 +134,12 @@ bridgeRoutes.post("/bridge/import", async (c) => {
         db
           .prepare(
             `INSERT INTO fsrs_cards
-             (id, phrase_de, article_or_pattern, translation_uk, context_sentence, register, phase, due, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             (id, user_id, phrase_de, article_or_pattern, translation_uk, context_sentence, register, phase, due, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .bind(
             crypto.randomUUID(),
+            userId,
             card.phrase_de.trim(),
             card.article_or_pattern.trim(),
             card.translation_uk.trim(),

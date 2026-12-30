@@ -10,6 +10,10 @@ import {
   analyzeGermanText,
   interleaveByCategory,
 } from "../src/worker/lib/german-nlp";
+import {
+  generateInviteCode,
+  parseInviteCodeFromStart,
+} from "../src/worker/routes/telegram";
 import type { FsrsCard } from "../src/shared/types";
 
 function makeCard(overrides: Partial<FsrsCard> = {}): FsrsCard {
@@ -291,5 +295,46 @@ describe("Stage 3 German NLP & Interleaving", () => {
     for (let i = 1; i < mixed.length; i++) {
       expect(mixed[i].category).not.toBe(mixed[i - 1].category);
     }
+  });
+});
+
+describe("Multi-user Telegram invites", () => {
+  it("parses invite deep links from /start payloads", () => {
+    expect(parseInviteCodeFromStart("/start invite_INV-ABCD-2345")).toBe(
+      "INV-ABCD-2345"
+    );
+    expect(parseInviteCodeFromStart("/start@DeLern_bot invite_inv-wxyz-6789")).toBe(
+      "INV-WXYZ-6789"
+    );
+    expect(parseInviteCodeFromStart("/start INV-QWER-5678")).toBe(
+      "INV-QWER-5678"
+    );
+    expect(parseInviteCodeFromStart("/start")).toBeNull();
+    expect(parseInviteCodeFromStart("/today")).toBeNull();
+    expect(parseInviteCodeFromStart("/start hello")).toBeNull();
+  });
+
+  it("generates unique INV-XXXX-XXXX codes", () => {
+    const c1 = generateInviteCode();
+    const c2 = generateInviteCode();
+    expect(c1).toMatch(/^INV-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(c2).toMatch(/^INV-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(c1).not.toBe(c2);
+  });
+
+  it("verifies invited brother initData without single allowedUserId restriction", async () => {
+    const botToken = "123456:TEST_BOT_TOKEN";
+    const nowSec = 1798538400;
+    const initData = await signTelegramInitData(
+      {
+        auth_date: String(nowSec - 30),
+        user: JSON.stringify({ id: 777888999, first_name: "Brother" }),
+      },
+      botToken
+    );
+
+    const res = await verifyTelegramInitData(initData, botToken, { nowSec });
+    expect(res.valid).toBe(true);
+    expect(res.userId).toBe("777888999");
   });
 });

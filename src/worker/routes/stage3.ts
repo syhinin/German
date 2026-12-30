@@ -19,7 +19,7 @@ import {
   WRITING_SPRINT_TASKS,
 } from "../../shared/stage3-tasks";
 import { analyzeGermanText, interleaveByCategory } from "../lib/german-nlp";
-import { getIsoDateUtc, getOwnerProfile } from "../lib/db-helpers";
+import { getIsoDateUtc, getUserProfile } from "../lib/db-helpers";
 import { AiServiceError, runLlmJson } from "../lib/ai";
 import {
   buildExamJudgePrompt,
@@ -88,7 +88,7 @@ function formatNlpSummary(m: GermanNlpMetrics): string {
 // ===== 1. INTERLEAVING ARENA =====
 
 stage3Routes.get("/interleaving/deck", async (c) => {
-  const profile = await getOwnerProfile(c.env.DB);
+  const profile = await getUserProfile(c.env.DB, c.get("userId"));
   const phaseParam = c.req.query("phase");
   const phase: Phase =
     phaseParam === "0" || phaseParam === "1" || phaseParam === "2"
@@ -210,14 +210,17 @@ stage3Routes.post("/interleaving/answer", async (c) => {
 // ===== 2. REGISTER-FLIP =====
 
 stage3Routes.get("/register-flip/tasks", async (c) => {
-  const profile = await getOwnerProfile(c.env.DB);
+  const userId = c.get("userId");
+  const profile = await getUserProfile(c.env.DB, userId);
   const tasks = REGISTER_FLIP_TASKS.filter((t) => t.phase <= profile.phase).sort(
     (a, b) => (a.phase === profile.phase ? -1 : 1) - (b.phase === profile.phase ? -1 : 1)
   );
 
   const { results } = await c.env.DB.prepare(
-    "SELECT * FROM writing_submissions WHERE kind = 'register_flip' ORDER BY created_at DESC LIMIT 8"
-  ).all<Record<string, unknown>>();
+    "SELECT * FROM writing_submissions WHERE user_id = ? AND kind = 'register_flip' ORDER BY created_at DESC LIMIT 8"
+  )
+    .bind(userId)
+    .all<Record<string, unknown>>();
 
   return c.json({ tasks, recent: results });
 });
@@ -267,7 +270,8 @@ stage3Routes.post("/register-flip/evaluate", async (c) => {
     return c.json({ error: "Завдання не знайдено." }, 404);
   }
 
-  const profile = await getOwnerProfile(c.env.DB);
+  const userId = c.get("userId");
+  const profile = await getUserProfile(c.env.DB, userId);
   const nlpInformal = analyzeGermanText(parsed.data.informalText);
   const nlpFormal = analyzeGermanText(parsed.data.formalText);
 
@@ -313,11 +317,12 @@ stage3Routes.post("/register-flip/evaluate", async (c) => {
 
     await c.env.DB.prepare(
       `INSERT INTO writing_submissions
-       (id, session_date, phase, kind, prompt_title, prompt_text, submission_text, secondary_text, word_count, nlp_metrics_json, feedback_json, created_at)
-       VALUES (?, ?, ?, 'register_flip', ?, ?, ?, ?, ?, ?, ?, ?)`
+       (id, user_id, session_date, phase, kind, prompt_title, prompt_text, submission_text, secondary_text, word_count, nlp_metrics_json, feedback_json, created_at)
+       VALUES (?, ?, ?, ?, 'register_flip', ?, ?, ?, ?, ?, ?, ?, ?)`
     )
       .bind(
         id,
+        userId,
         getIsoDateUtc(now),
         profile.phase,
         task.titleUk,
@@ -377,9 +382,11 @@ function mapWritingRow(row: RawWritingRow): WritingSubmission {
 stage3Routes.get("/writing/tasks", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT * FROM writing_submissions
-     WHERE kind != 'register_flip'
+     WHERE user_id = ? AND kind != 'register_flip'
      ORDER BY created_at DESC LIMIT 12`
-  ).all<RawWritingRow>();
+  )
+    .bind(c.get("userId"))
+    .all<RawWritingRow>();
 
   return c.json({
     tasks: WRITING_SPRINT_TASKS,
@@ -436,7 +443,8 @@ stage3Routes.post("/writing/submit", async (c) => {
     return c.json({ error: "Завдання не знайдено." }, 404);
   }
 
-  const profile = await getOwnerProfile(c.env.DB);
+  const userId = c.get("userId");
+  const profile = await getUserProfile(c.env.DB, userId);
   const nlp = analyzeGermanText(parsed.data.text);
 
   try {
@@ -475,11 +483,12 @@ stage3Routes.post("/writing/submit", async (c) => {
     const now = new Date();
     await c.env.DB.prepare(
       `INSERT INTO writing_submissions
-       (id, session_date, phase, kind, prompt_title, prompt_text, submission_text, word_count, nlp_metrics_json, feedback_json, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       (id, user_id, session_date, phase, kind, prompt_title, prompt_text, submission_text, word_count, nlp_metrics_json, feedback_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
       .bind(
         id,
+        userId,
         getIsoDateUtc(now),
         profile.phase,
         task.kind,
@@ -494,9 +503,9 @@ stage3Routes.post("/writing/submit", async (c) => {
       .run();
 
     const row = await c.env.DB.prepare(
-      "SELECT * FROM writing_submissions WHERE id = ?"
+      "SELECT * FROM writing_submissions WHERE id = ? AND user_id = ?"
     )
-      .bind(id)
+      .bind(id, userId)
       .first<RawWritingRow>();
 
     return c.json({ submission: row ? mapWritingRow(row) : null });
@@ -550,8 +559,10 @@ function mapExamRow(row: RawExamRow): ExamSimulation {
 
 stage3Routes.get("/exam/tasks", async (c) => {
   const { results } = await c.env.DB.prepare(
-    "SELECT * FROM exam_simulations ORDER BY created_at DESC LIMIT 20"
-  ).all<RawExamRow>();
+    "SELECT * FROM exam_simulations WHERE user_id = ? ORDER BY created_at DESC LIMIT 20"
+  )
+    .bind(c.get("userId"))
+    .all<RawExamRow>();
   const history = results.map(mapExamRow);
   const last3 = history.slice(0, 3);
   const readyForRealExam =
@@ -604,6 +615,7 @@ stage3Routes.post("/exam/simulate", async (c) => {
 
   const nowIso = new Date().toISOString();
   const id = crypto.randomUUID();
+  const userId = c.get("userId");
 
   // Deterministic Lesen / Sprachbausteine grading (0 LLM leniency bias!)
   if (parsed.data.module === "lesen") {
@@ -649,11 +661,12 @@ stage3Routes.post("/exam/simulate", async (c) => {
     const emptyNlp = analyzeGermanText("");
     await c.env.DB.prepare(
       `INSERT INTO exam_simulations
-       (id, exam_type, module, task_title, submission_text, nlp_metrics_json, judge1_json, judge2_json, judge3_json, score_low, score_high, pass_threshold, ready_buffer_met, created_at)
-       VALUES (?, ?, 'lesen', ?, ?, ?, ?, ?, NULL, ?, ?, 60, ?, ?)`
+       (id, user_id, exam_type, module, task_title, submission_text, nlp_metrics_json, judge1_json, judge2_json, judge3_json, score_low, score_high, pass_threshold, ready_buffer_met, created_at)
+       VALUES (?, ?, ?, 'lesen', ?, ?, ?, ?, ?, NULL, ?, ?, 60, ?, ?)`
     )
       .bind(
         id,
+        userId,
         task.examType,
         task.title,
         JSON.stringify(parsed.data.answers),
@@ -668,9 +681,9 @@ stage3Routes.post("/exam/simulate", async (c) => {
       .run();
 
     const row = await c.env.DB.prepare(
-      "SELECT * FROM exam_simulations WHERE id = ?"
+      "SELECT * FROM exam_simulations WHERE id = ? AND user_id = ?"
     )
-      .bind(id)
+      .bind(id, userId)
       .first<RawExamRow>();
 
     return c.json({
@@ -791,11 +804,12 @@ stage3Routes.post("/exam/simulate", async (c) => {
 
     await c.env.DB.prepare(
       `INSERT INTO exam_simulations
-       (id, exam_type, module, task_title, submission_text, nlp_metrics_json, judge1_json, judge2_json, judge3_json, score_low, score_high, pass_threshold, ready_buffer_met, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 60, ?, ?)`
+       (id, user_id, exam_type, module, task_title, submission_text, nlp_metrics_json, judge1_json, judge2_json, judge3_json, score_low, score_high, pass_threshold, ready_buffer_met, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 60, ?, ?)`
     )
       .bind(
         id,
+        userId,
         task.examType,
         task.module,
         task.title,
@@ -812,9 +826,9 @@ stage3Routes.post("/exam/simulate", async (c) => {
       .run();
 
     const row = await c.env.DB.prepare(
-      "SELECT * FROM exam_simulations WHERE id = ?"
+      "SELECT * FROM exam_simulations WHERE id = ? AND user_id = ?"
     )
-      .bind(id)
+      .bind(id, userId)
       .first<RawExamRow>();
 
     return c.json({ simulation: row ? mapExamRow(row) : null });

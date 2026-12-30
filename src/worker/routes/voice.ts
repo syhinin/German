@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv, AppVariables } from "../types";
 import { AiServiceError, synthesizeSpeech, transcribeAudio } from "../lib/ai";
-import { getOwnerProfile } from "../lib/db-helpers";
+import { getUserProfile } from "../lib/db-helpers";
 
 export const voiceRoutes = new Hono<{
   Bindings: AppEnv;
@@ -71,7 +71,7 @@ voiceRoutes.post("/voice/tts", async (c) => {
     return c.json({ error: "Некоректний текст для озвучення." }, 400);
   }
 
-  const profile = await getOwnerProfile(c.env.DB);
+  const profile = await getUserProfile(c.env.DB, c.get("userId"));
   const voice = parsed.data.voice ?? profile.tts_voice;
   const rate = parsed.data.rate ?? profile.speech_rate;
 

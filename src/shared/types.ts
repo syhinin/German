@@ -7,6 +7,9 @@ export type DachAccent = "de-DE" | "de-AT" | "de-CH";
 
 export interface UserProfile {
   id: string;
+  role: "owner" | "member";
+  display_name: string;
+  telegram_user_id: string | null;
   phase: Phase;
   target_exam: TargetExam;
   session_mode: SessionMode;
@@ -17,6 +20,35 @@ export interface UserProfile {
   telegram_chat_id: string | null;
   tts_voice: TtsVoice;
   updated_at: string;
+}
+
+export interface FamilyMemberSummary {
+  id: string;
+  display_name: string;
+  role: "owner" | "member";
+  phase: Phase;
+  telegram_connected: boolean;
+  cards_count: number;
+  sessions_7d: number;
+  updated_at: string;
+}
+
+export interface FamilyInvite {
+  code: string;
+  label: string;
+  initial_phase: Phase;
+  max_uses: number;
+  uses_count: number;
+  claimed_by_user_id: string | null;
+  expires_at: string;
+  created_at: string;
+  deep_link: string | null;
+}
+
+export interface FamilyPayload {
+  botUsername: string | null;
+  members: FamilyMemberSummary[];
+  invites: FamilyInvite[];
 }
 
 export interface FsrsCard {
