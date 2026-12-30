@@ -56,7 +56,7 @@ todayRoutes.get("/today", async (c) => {
     getLatestSessionForDate(db, userId, todayDate),
   ]);
 
-  const phaseScenarios = await getAllScenariosForPhase(db, profile.phase);
+  const phaseScenarios = await getAllScenariosForPhase(db, profile.phase, userId);
 
   // Pick today's recommended scenario: exact day match, else least used in phase
   const targetDay = dayOfWeek === 7 ? 6 : dayOfWeek;
@@ -199,12 +199,13 @@ todayRoutes.patch("/profile", async (c) => {
 
 todayRoutes.get("/scenarios", async (c) => {
   const phaseParam = c.req.query("phase");
-  const profile = await getUserProfile(c.env.DB, c.get("userId"));
+  const userId = c.get("userId");
+  const profile = await getUserProfile(c.env.DB, userId);
   const phase: Phase =
     phaseParam === "0" || phaseParam === "1" || phaseParam === "2"
       ? (Number(phaseParam) as Phase)
       : profile.phase;
 
-  const scenarios = await getAllScenariosForPhase(c.env.DB, phase);
+  const scenarios = await getAllScenariosForPhase(c.env.DB, phase, userId);
   return c.json({ phase, scenarios });
 });

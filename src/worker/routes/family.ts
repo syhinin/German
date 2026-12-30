@@ -222,6 +222,13 @@ familyRoutes.delete("/family/members/:id", async (c) => {
     db.prepare("DELETE FROM writing_submissions WHERE user_id = ?").bind(memberId),
     db.prepare("DELETE FROM exam_simulations WHERE user_id = ?").bind(memberId),
     db.prepare("DELETE FROM monthly_reviews WHERE user_id = ?").bind(memberId),
+    db.prepare("DELETE FROM user_listening_progress WHERE user_id = ?").bind(memberId),
+    db.prepare("DELETE FROM user_interleaving_progress WHERE user_id = ?").bind(memberId),
+    db.prepare("DELETE FROM user_scenario_usage WHERE user_id = ?").bind(memberId),
+    db.prepare("DELETE FROM content_packs WHERE user_id = ?").bind(memberId),
+    db.prepare("DELETE FROM scenarios WHERE user_id = ?").bind(memberId),
+    db.prepare("DELETE FROM listening_clips WHERE user_id = ?").bind(memberId),
+    db.prepare("DELETE FROM interleaving_items WHERE user_id = ?").bind(memberId),
     db.prepare("DELETE FROM user_profile WHERE id = ? AND role != 'owner'").bind(memberId),
   ]);
 

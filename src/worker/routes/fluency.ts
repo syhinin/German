@@ -94,6 +94,7 @@ fluencyRoutes.get("/audio/:id", async (c) => {
     headers: {
       "Content-Type": blob.contentType,
       "Cache-Control": "private, max-age=86400",
+      Vary: "X-Telegram-Init-Data, X-App-Pin, Authorization",
     },
   });
 });
@@ -152,6 +153,7 @@ fluencyRoutes.get("/fluency/recordings", async (c) => {
 
   const storageStats = await getAudioStorageStats(
     c.env.DB,
+    userId,
     Boolean(c.env.AUDIO_BUCKET)
   );
 

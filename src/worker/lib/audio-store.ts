@@ -36,23 +36,46 @@ export async function saveAudioBlob(
     );
   }
 
-  // Soft auto-pruning: if nearing 200 MB budget, remove oldest non-checkpoint blobs
-  const stats = await getAudioStorageStats(env.DB, false);
-  if (stats.totalBytes + buffer.byteLength > D1_AUDIO_BUDGET_BYTES) {
-    const { results: oldest } = await env.DB.prepare(
-      `SELECT id, byte_size FROM audio_blobs
-       WHERE is_checkpoint = 0
-       ORDER BY created_at ASC
-       LIMIT 20`
-    ).all<{ id: string; byte_size: number }>();
-
+  // Soft auto-pruning: if nearing global 200 MB D1 budget, prune current user's oldest non-checkpoint blobs first
+  const globalBytes = await getGlobalAudioBytes(env.DB);
+  if (globalBytes + buffer.byteLength > D1_AUDIO_BUDGET_BYTES) {
+    const targetBytes = D1_AUDIO_BUDGET_BYTES * 0.9;
     let freed = 0;
     const toDelete: string[] = [];
-    for (const row of oldest) {
+
+    const { results: userOldest } = await env.DB.prepare(
+      `SELECT id, byte_size FROM audio_blobs
+       WHERE user_id = ? AND is_checkpoint = 0
+       ORDER BY created_at ASC
+       LIMIT 20`
+    )
+      .bind(userId)
+      .all<{ id: string; byte_size: number }>();
+
+    for (const row of userOldest) {
       toDelete.push(row.id);
       freed += row.byte_size;
-      if (stats.totalBytes - freed + buffer.byteLength <= D1_AUDIO_BUDGET_BYTES * 0.9) {
+      if (globalBytes - freed + buffer.byteLength <= targetBytes) {
         break;
+      }
+    }
+
+    if (globalBytes - freed + buffer.byteLength > targetBytes) {
+      const { results: oldestGlobal } = await env.DB.prepare(
+        `SELECT id, byte_size FROM audio_blobs
+         WHERE user_id != ? AND is_checkpoint = 0
+         ORDER BY created_at ASC
+         LIMIT 20`
+      )
+        .bind(userId)
+        .all<{ id: string; byte_size: number }>();
+
+      for (const row of oldestGlobal) {
+        toDelete.push(row.id);
+        freed += row.byte_size;
+        if (globalBytes - freed + buffer.byteLength <= targetBytes) {
+          break;
+        }
       }
     }
 
@@ -125,14 +148,23 @@ export async function getAudioBlob(
   return { data: bytes, contentType: row.content_type || "audio/webm" };
 }
 
+async function getGlobalAudioBytes(db: D1Database): Promise<number> {
+  const row = await db
+    .prepare("SELECT COALESCE(SUM(byte_size), 0) as total FROM audio_blobs")
+    .first<{ total: number }>();
+  return row?.total ?? 0;
+}
+
 export async function getAudioStorageStats(
   db: D1Database,
+  userId: string,
   hasR2 = false
 ): Promise<AudioStorageStats> {
   const row = await db
     .prepare(
-      "SELECT COUNT(*) as cnt, COALESCE(SUM(byte_size), 0) as total FROM audio_blobs"
+      "SELECT COUNT(*) as cnt, COALESCE(SUM(byte_size), 0) as total FROM audio_blobs WHERE user_id = ?"
     )
+    .bind(userId)
     .first<{ cnt: number; total: number }>();
 
   return {

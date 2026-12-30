@@ -151,18 +151,18 @@ sessionRoutes.post("/sessions", async (c) => {
     ) {
       const session = await getSessionById(db, existing.id, userId);
       const scenario = session?.scenario_id
-        ? await getScenarioById(db, session.scenario_id)
+        ? await getScenarioById(db, session.scenario_id, userId)
         : null;
       return c.json({ session, scenario, resumed: true });
     }
   }
 
   let scenario = parsed.data.scenarioId
-    ? await getScenarioById(db, parsed.data.scenarioId)
+    ? await getScenarioById(db, parsed.data.scenarioId, userId)
     : null;
 
   if (!scenario) {
-    const all = await getAllScenariosForPhase(db, profile.phase);
+    const all = await getAllScenariosForPhase(db, profile.phase, userId);
     const targetDay = dow === 7 ? 6 : dow;
     scenario = all.find((s) => s.day_of_week === targetDay) ?? all[0] ?? null;
   }
@@ -207,8 +207,14 @@ sessionRoutes.post("/sessions", async (c) => {
 
   if (scenario) {
     await db
-      .prepare("UPDATE scenarios SET used_count = used_count + 1 WHERE id = ?")
-      .bind(scenario.id)
+      .prepare(
+        `INSERT INTO user_scenario_usage (user_id, scenario_id, used_count, last_used_at)
+         VALUES (?, ?, 1, ?)
+         ON CONFLICT(user_id, scenario_id) DO UPDATE SET
+           used_count = used_count + 1,
+           last_used_at = excluded.last_used_at`
+      )
+      .bind(userId, scenario.id, nowIso)
       .run();
   }
 
@@ -217,12 +223,13 @@ sessionRoutes.post("/sessions", async (c) => {
 });
 
 sessionRoutes.get("/sessions/:id", async (c) => {
-  const session = await getSessionById(c.env.DB, c.req.param("id"), c.get("userId"));
+  const userId = c.get("userId");
+  const session = await getSessionById(c.env.DB, c.req.param("id"), userId);
   if (!session) {
     return c.json({ error: "Сесію не знайдено." }, 404);
   }
   const scenario = session.scenario_id
-    ? await getScenarioById(c.env.DB, session.scenario_id)
+    ? await getScenarioById(c.env.DB, session.scenario_id, userId)
     : null;
   return c.json({ session, scenario });
 });
@@ -308,7 +315,7 @@ sessionRoutes.post("/sessions/:id/turn", async (c) => {
   const [profile, activePatterns, scenario] = await Promise.all([
     getUserProfile(c.env.DB, userId),
     getActivePatterns(c.env.DB, userId),
-    session.scenario_id ? getScenarioById(c.env.DB, session.scenario_id) : Promise.resolve(null),
+    session.scenario_id ? getScenarioById(c.env.DB, session.scenario_id, userId) : Promise.resolve(null),
   ]);
 
   if (!scenario) {
@@ -403,7 +410,7 @@ sessionRoutes.post("/sessions/:id/analyze", async (c) => {
 
   const [activePatterns, scenario] = await Promise.all([
     getActivePatterns(c.env.DB, userId),
-    session.scenario_id ? getScenarioById(c.env.DB, session.scenario_id) : Promise.resolve(null),
+    session.scenario_id ? getScenarioById(c.env.DB, session.scenario_id, userId) : Promise.resolve(null),
   ]);
   const prompt = buildPostSessionAnalysisPrompt(
     session.phase,

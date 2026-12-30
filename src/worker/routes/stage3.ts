@@ -88,7 +88,8 @@ function formatNlpSummary(m: GermanNlpMetrics): string {
 // ===== 1. INTERLEAVING ARENA =====
 
 stage3Routes.get("/interleaving/deck", async (c) => {
-  const profile = await getUserProfile(c.env.DB, c.get("userId"));
+  const userId = c.get("userId");
+  const profile = await getUserProfile(c.env.DB, userId);
   const phaseParam = c.req.query("phase");
   const phase: Phase =
     phaseParam === "0" || phaseParam === "1" || phaseParam === "2"
@@ -96,12 +97,24 @@ stage3Routes.get("/interleaving/deck", async (c) => {
       : profile.phase;
 
   const { results } = await c.env.DB.prepare(
-    `SELECT * FROM interleaving_items
-     WHERE phase <= ?
-     ORDER BY (CASE WHEN phase = ? THEN 0 ELSE 1 END) ASC, attempts ASC, last_seen_at ASC
+    `SELECT
+       ii.id, ii.phase, ii.category, ii.prompt_uk, ii.source_sentence_de,
+       ii.target_structure, ii.answer_de, ii.accepted_variants_json,
+       ii.contrast_note_uk,
+       COALESCE(uip.attempts, 0) AS attempts,
+       COALESCE(uip.correct, 0) AS correct,
+       uip.last_seen_at AS last_seen_at,
+       ii.source
+     FROM interleaving_items ii
+     LEFT JOIN user_interleaving_progress uip
+       ON uip.item_id = ii.id AND uip.user_id = ?
+     WHERE ii.phase <= ? AND (ii.user_id IS NULL OR ii.user_id = ?)
+     ORDER BY (CASE WHEN ii.phase = ? THEN 0 ELSE 1 END) ASC,
+              COALESCE(uip.attempts, 0) ASC,
+              uip.last_seen_at ASC
      LIMIT 36`
   )
-    .bind(phase, phase)
+    .bind(userId, phase, userId, phase)
     .all<RawInterleavingRow>();
 
   const mapped = results.map(mapInterleaving);
@@ -140,10 +153,22 @@ stage3Routes.post("/interleaving/answer", async (c) => {
     return c.json({ error: "Введи або надиктуй свою відповідь." }, 400);
   }
 
+  const userId = c.get("userId");
   const row = await c.env.DB.prepare(
-    "SELECT * FROM interleaving_items WHERE id = ?"
+    `SELECT
+       ii.id, ii.phase, ii.category, ii.prompt_uk, ii.source_sentence_de,
+       ii.target_structure, ii.answer_de, ii.accepted_variants_json,
+       ii.contrast_note_uk,
+       COALESCE(uip.attempts, 0) AS attempts,
+       COALESCE(uip.correct, 0) AS correct,
+       uip.last_seen_at AS last_seen_at,
+       ii.source
+     FROM interleaving_items ii
+     LEFT JOIN user_interleaving_progress uip
+       ON uip.item_id = ii.id AND uip.user_id = ?
+     WHERE ii.id = ? AND (ii.user_id IS NULL OR ii.user_id = ?)`
   )
-    .bind(parsed.data.itemId)
+    .bind(userId, parsed.data.itemId, userId)
     .first<RawInterleavingRow>();
   if (!row) {
     return c.json({ error: "Завдання не знайдено." }, 404);
@@ -190,13 +215,15 @@ stage3Routes.post("/interleaving/answer", async (c) => {
 
   const nowIso = new Date().toISOString();
   await c.env.DB.prepare(
-    `UPDATE interleaving_items
-     SET attempts = attempts + 1,
-         correct = correct + ?,
-         last_seen_at = ?
-     WHERE id = ?`
+    `INSERT INTO user_interleaving_progress
+       (user_id, item_id, attempts, correct, last_seen_at)
+     VALUES (?, ?, 1, ?, ?)
+     ON CONFLICT(user_id, item_id) DO UPDATE SET
+       attempts = attempts + 1,
+       correct = correct + excluded.correct,
+       last_seen_at = excluded.last_seen_at`
   )
-    .bind(isCorrect ? 1 : 0, nowIso, item.id)
+    .bind(userId, item.id, isCorrect ? 1 : 0, nowIso)
     .run();
 
   return c.json({

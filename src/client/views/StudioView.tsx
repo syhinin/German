@@ -390,6 +390,25 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
         </div>
       )}
 
+      {/* Active Account Identity Banner */}
+      <section className="card-subtle flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs">
+        <span className="text-secondary">
+          Активний профіль:{" "}
+          <strong style={{ color: "var(--text-primary)" }}>
+            {profile.display_name}
+          </strong>
+        </span>
+        <span
+          className={
+            profile.role === "owner"
+              ? "badge-accent rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
+              : "badge-success rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
+          }
+        >
+          {profile.role === "owner" ? "Власник" : "Учасник"}
+        </span>
+      </section>
+
       {/* Family & Telegram Invites (Owner Only) */}
       {profile.role === "owner" && (
         <section className="card space-y-4 p-4 sm:p-5">

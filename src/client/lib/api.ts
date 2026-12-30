@@ -33,8 +33,10 @@ export class ApiError extends Error {
   }
 }
 
-let unauthorizedListener: (() => void) | null = null;
-export function onUnauthorized(cb: () => void): void {
+let unauthorizedListener: ((code?: string, message?: string) => void) | null = null;
+export function onUnauthorized(
+  cb: (code?: string, message?: string) => void
+): void {
   unauthorizedListener = cb;
 }
 
@@ -42,7 +44,9 @@ export function getAuthHeaders(): Record<string, string> {
   const headers: Record<string, string> = {};
   const initData = getTelegramInitData();
   if (initData) {
+    // Inside Telegram Mini App, authenticate strictly by Telegram identity — never attach stored web PIN
     headers["X-Telegram-Init-Data"] = initData;
+    return headers;
   }
   const pin = getStoredPin();
   if (pin) {
@@ -67,16 +71,14 @@ export async function apiFetch<T>(
   const res = await fetch(path, { ...options, headers });
 
   if (res.status === 401) {
-    unauthorizedListener?.();
     const errBody = (await res.json().catch(() => ({}))) as {
       error?: string;
       code?: string;
     };
-    throw new ApiError(
-      errBody.error ?? "Потрібна авторизація.",
-      401,
-      errBody.code ?? "UNAUTHORIZED"
-    );
+    const code = errBody.code ?? "UNAUTHORIZED";
+    const msg = errBody.error ?? "Потрібна авторизація.";
+    unauthorizedListener?.(code, msg);
+    throw new ApiError(msg, 401, code);
   }
 
   if (!res.ok) {

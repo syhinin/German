@@ -238,6 +238,7 @@ export const authMiddleware: MiddlewareHandler<{
   }
 
   // 1) Try Telegram Mini App initData (multi-user: verify HMAC without single allowedUserId)
+  // NEVER fall back from Telegram initData to X-App-Pin (prevents owner escalation / account mixing).
   const initData = c.req.header("X-Telegram-Init-Data");
   if (initData && c.env.TELEGRAM_BOT_TOKEN) {
     const result = await verifyTelegramInitData(initData, c.env.TELEGRAM_BOT_TOKEN);
@@ -283,25 +284,33 @@ export const authMiddleware: MiddlewareHandler<{
         // fall through to invite required response
       }
 
-      // If no PIN fallback header was supplied, return clear invite-required 401
-      const hasPinHeader = Boolean(
-        c.req.header("X-App-Pin") || c.req.header("Authorization")
+      return c.json(
+        {
+          error:
+            "Доступ лише за запрошенням. Перейди за посиланням-запрошенням від власника у Telegram-боті.",
+          code: "INVITE_REQUIRED",
+          authMode: mode,
+        },
+        401
       );
-      if (!hasPinHeader) {
-        return c.json(
-          {
-            error:
-              "Доступ лише за запрошенням. Перейди за посиланням-запрошенням від власника у Telegram-боті.",
-            code: "INVITE_REQUIRED",
-            authMode: mode,
-          },
-          401
-        );
-      }
     }
+
+    if (result.reason !== "expired") {
+      await recordFailure(c.env.DB, ipHash);
+    }
+
+    return c.json(
+      {
+        error:
+          "Сесія Telegram застаріла або недійсна. Закрий і відкрий застосунок ще раз із бота.",
+        code: result.reason === "expired" ? "TELEGRAM_EXPIRED" : "UNAUTHORIZED",
+        authMode: mode,
+      },
+      401
+    );
   }
 
-  // 2) Try personal Web PIN / Bearer token (always maps to owner)
+  // 2) Try personal Web PIN / Bearer token (only outside Telegram; always maps to owner)
   if (c.env.APP_ACCESS_KEY) {
     const headerPin = c.req.header("X-App-Pin");
     const authHeader = c.req.header("Authorization");
@@ -319,11 +328,9 @@ export const authMiddleware: MiddlewareHandler<{
     }
 
     // Only count failed attempts when credentials were actually supplied
-    if (candidate || initData) {
+    if (candidate) {
       await recordFailure(c.env.DB, ipHash);
     }
-  } else if (initData) {
-    await recordFailure(c.env.DB, ipHash);
   }
 
   return c.json(

@@ -178,26 +178,47 @@ export async function getActivePatterns(
 
 export async function getAllScenariosForPhase(
   db: D1Database,
-  phase: Phase
+  phase: Phase,
+  userId: string
 ): Promise<Scenario[]> {
   const { results } = await db
     .prepare(
-      `SELECT * FROM scenarios
-       WHERE phase = ?
-       ORDER BY day_of_week ASC, used_count ASC, created_at DESC`
+      `SELECT
+         s.id, s.phase, s.day_of_week, s.kind, s.title, s.topic_tag, s.ai_role,
+         s.situation_uk, s.situation_de, s.system_prompt, s.target_connectors_json,
+         s.hints_json, s.content_json, s.source,
+         COALESCE(usu.used_count, 0) AS used_count,
+         s.created_at
+       FROM scenarios s
+       LEFT JOIN user_scenario_usage usu
+         ON usu.scenario_id = s.id AND usu.user_id = ?
+       WHERE s.phase = ? AND (s.user_id IS NULL OR s.user_id = ?)
+       ORDER BY s.day_of_week ASC, COALESCE(usu.used_count, 0) ASC, s.created_at DESC`
     )
-    .bind(phase)
+    .bind(userId, phase, userId)
     .all<RawScenarioRow>();
   return results.map(mapScenario);
 }
 
 export async function getScenarioById(
   db: D1Database,
-  id: string
+  id: string,
+  userId: string
 ): Promise<Scenario | null> {
   const row = await db
-    .prepare("SELECT * FROM scenarios WHERE id = ?")
-    .bind(id)
+    .prepare(
+      `SELECT
+         s.id, s.phase, s.day_of_week, s.kind, s.title, s.topic_tag, s.ai_role,
+         s.situation_uk, s.situation_de, s.system_prompt, s.target_connectors_json,
+         s.hints_json, s.content_json, s.source,
+         COALESCE(usu.used_count, 0) AS used_count,
+         s.created_at
+       FROM scenarios s
+       LEFT JOIN user_scenario_usage usu
+         ON usu.scenario_id = s.id AND usu.user_id = ?
+       WHERE s.id = ? AND (s.user_id IS NULL OR s.user_id = ?)`
+    )
+    .bind(userId, id, userId)
     .first<RawScenarioRow>();
   return row ? mapScenario(row) : null;
 }

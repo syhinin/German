@@ -90,6 +90,7 @@ voiceRoutes.post("/voice/tts", async (c) => {
       headers: {
         "Content-Type": result.contentType,
         "Cache-Control": "private, max-age=86400",
+        Vary: "X-Telegram-Init-Data, X-App-Pin, Authorization",
         "X-TTS-Mode": `${result.provider}-${result.cached ? "cached" : "live"}`,
       },
     });

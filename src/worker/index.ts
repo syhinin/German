@@ -68,7 +68,14 @@ app.get("/api/health", async (c) => {
 // Telegram webhook (verified via TELEGRAM_WEBHOOK_SECRET inside route)
 app.route("/", telegramRoutes);
 
-// Protected API middleware: auth + idempotent DB seed
+// Protected API middleware: auth + cache isolation headers + idempotent DB seed
+app.use("/api/*", async (c, next) => {
+  await next();
+  c.header("Vary", "X-Telegram-Init-Data, X-App-Pin, Authorization");
+  if (!c.res.headers.get("Cache-Control")) {
+    c.header("Cache-Control", "no-store, private");
+  }
+});
 app.use("/api/*", authMiddleware);
 app.use("/api/*", async (c, next) => {
   await ensureSeeded(c.env.DB);

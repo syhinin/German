@@ -12,7 +12,7 @@ import {
   Sparkles,
   Sun,
 } from "lucide-react";
-import { apiFetch, onUnauthorized, setStoredPin } from "./lib/api";
+import { ApiError, apiFetch, onUnauthorized, setStoredPin } from "./lib/api";
 import { onTtsNotice } from "./lib/audio";
 import {
   getInitialTheme,
@@ -59,6 +59,7 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(false);
   const [needsAuth, setNeedsAuth] = useState(false);
+  const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [pinInput, setPinInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [ttsNotice, setTtsNotice] = useState<string | null>(null);
@@ -71,8 +72,12 @@ export function App() {
       const data = await apiFetch<TodayPayload>("/api/today");
       setTodayData(data);
       setNeedsAuth(false);
+      setAuthMessage(null);
     } catch (err) {
-      if (err instanceof Error && err.message.includes("авторизація")) {
+      if (err instanceof ApiError && err.status === 401) {
+        setNeedsAuth(true);
+        setAuthMessage(err.message);
+      } else if (err instanceof Error && err.message.includes("авторизація")) {
         setNeedsAuth(true);
       } else {
         setError(err instanceof Error ? err.message : "Помилка завантаження.");
@@ -83,7 +88,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    onUnauthorized(() => setNeedsAuth(true));
+    onUnauthorized((_code, message) => {
+      setNeedsAuth(true);
+      if (message) setAuthMessage(message);
+    });
     const unsubscribeTts = onTtsNotice((msg) => setTtsNotice(msg));
     void loadToday();
     return unsubscribeTts;
@@ -154,39 +162,68 @@ export function App() {
   };
 
   if (needsAuth) {
+    const insideTg = isInsideTelegram();
     return (
       <div className="flex min-h-screen items-center justify-center p-4">
-        <form onSubmit={handleUnlock} className="card w-full max-w-sm space-y-4 p-6">
-          <div className="flex items-center gap-2.5">
-            <div
-              className="flex h-9 w-9 items-center justify-center rounded-xl"
-              style={{
-                backgroundColor: "var(--accent-soft)",
-                color: "var(--accent-text)",
-              }}
-            >
-              <KeyRound className="h-5 w-5" />
+        {insideTg ? (
+          <div className="card w-full max-w-sm space-y-4 p-6">
+            <div className="flex items-center gap-2.5">
+              <div
+                className="flex h-9 w-9 items-center justify-center rounded-xl"
+                style={{
+                  backgroundColor: "var(--accent-soft)",
+                  color: "var(--accent-text)",
+                }}
+              >
+                <KeyRound className="h-5 w-5" />
+              </div>
+              <h1 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>
+                DeutschSprint
+              </h1>
             </div>
-            <h1 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>
-              DeutschSprint
-            </h1>
+            <p className="text-secondary text-sm leading-relaxed">
+              {authMessage ||
+                "Доступ лише за запрошенням. Перейди за особистим посиланням від власника у Telegram-боті."}
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="btn-primary w-full py-2.5 text-sm"
+            >
+              Оновити
+            </button>
           </div>
-          <p className="text-secondary text-sm leading-relaxed">
-            {isInsideTelegram()
-              ? "Доступ лише за запрошенням: перейди за особистим посиланням від власника у Telegram-боті або введи PIN власника."
-              : "Введи особистий PIN-код (APP_ACCESS_KEY) для доступу."}
-          </p>
-          <input
-            type="password"
-            value={pinInput}
-            onChange={(e) => setPinInput(e.target.value)}
-            placeholder="PIN-код або токен"
-            className="input-field w-full px-3.5 py-2.5 text-sm"
-          />
-          <button type="submit" className="btn-primary w-full py-2.5 text-sm">
-            Увійти
-          </button>
-        </form>
+        ) : (
+          <form onSubmit={handleUnlock} className="card w-full max-w-sm space-y-4 p-6">
+            <div className="flex items-center gap-2.5">
+              <div
+                className="flex h-9 w-9 items-center justify-center rounded-xl"
+                style={{
+                  backgroundColor: "var(--accent-soft)",
+                  color: "var(--accent-text)",
+                }}
+              >
+                <KeyRound className="h-5 w-5" />
+              </div>
+              <h1 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>
+                DeutschSprint
+              </h1>
+            </div>
+            <p className="text-secondary text-sm leading-relaxed">
+              Введи особистий PIN-код (APP_ACCESS_KEY) для доступу.
+            </p>
+            <input
+              type="password"
+              value={pinInput}
+              onChange={(e) => setPinInput(e.target.value)}
+              placeholder="PIN-код або токен"
+              className="input-field w-full px-3.5 py-2.5 text-sm"
+            />
+            <button type="submit" className="btn-primary w-full py-2.5 text-sm">
+              Увійти
+            </button>
+          </form>
+        )}
       </div>
     );
   }
@@ -231,7 +268,7 @@ export function App() {
 
         <div className="flex items-center gap-1.5 sm:gap-2">
           {todayData?.profile.role === "member" && (
-            <span className="badge-success hidden rounded-full px-2.5 py-0.5 text-[11px] font-semibold sm:inline-flex">
+            <span className="badge-success inline-flex max-w-[90px] truncate rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
               {todayData.profile.display_name}
             </span>
           )}

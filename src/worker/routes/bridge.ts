@@ -90,6 +90,7 @@ bridgeRoutes.post("/bridge/import", async (c) => {
   }
 
   const db = c.env.DB;
+  const userId = c.get("userId");
   const nowIso = new Date().toISOString();
   const packId = crypto.randomUUID();
   const statements: D1PreparedStatement[] = [];
@@ -99,11 +100,12 @@ bridgeRoutes.post("/bridge/import", async (c) => {
       db
         .prepare(
           `INSERT INTO scenarios
-           (id, phase, day_of_week, kind, title, topic_tag, ai_role, situation_uk, situation_de, system_prompt, target_connectors_json, hints_json, source, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'gemini_bridge', ?)`
+           (id, user_id, phase, day_of_week, kind, title, topic_tag, ai_role, situation_uk, situation_de, system_prompt, target_connectors_json, hints_json, source, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'gemini_bridge', ?)`
         )
         .bind(
           crypto.randomUUID(),
+          userId,
           pack.phase,
           sc.day_of_week,
           sc.kind,
@@ -121,7 +123,6 @@ bridgeRoutes.post("/bridge/import", async (c) => {
   }
 
   let insertedCards = 0;
-  const userId = c.get("userId");
   for (const card of pack.cards) {
     const existing = await db
       .prepare("SELECT id FROM fsrs_cards WHERE user_id = ? AND LOWER(phrase_de) = LOWER(?)")
@@ -158,11 +159,12 @@ bridgeRoutes.post("/bridge/import", async (c) => {
       db
         .prepare(
           `INSERT INTO listening_clips
-           (id, phase, accent, voice_name, title, topic_tag, transcript_clean, transcript_reduced, reductions_json, questions_json, source, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'gemini_bridge', ?)`
+           (id, user_id, phase, accent, voice_name, title, topic_tag, transcript_clean, transcript_reduced, reductions_json, questions_json, source, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'gemini_bridge', ?)`
         )
         .bind(
           crypto.randomUUID(),
+          userId,
           pack.phase,
           clip.accent,
           ACCENT_TO_VOICE[clip.accent],
@@ -182,11 +184,12 @@ bridgeRoutes.post("/bridge/import", async (c) => {
       db
         .prepare(
           `INSERT INTO interleaving_items
-           (id, phase, category, prompt_uk, source_sentence_de, target_structure, answer_de, accepted_variants_json, contrast_note_uk, source, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'gemini_bridge', ?)`
+           (id, user_id, phase, category, prompt_uk, source_sentence_de, target_structure, answer_de, accepted_variants_json, contrast_note_uk, source, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'gemini_bridge', ?)`
         )
         .bind(
           crypto.randomUUID(),
+          userId,
           pack.phase,
           item.category,
           item.prompt_uk,
@@ -203,11 +206,12 @@ bridgeRoutes.post("/bridge/import", async (c) => {
   statements.push(
     db
       .prepare(
-        `INSERT INTO content_packs (id, title, phase, scenarios_count, cards_count, raw_json, imported_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO content_packs (id, user_id, title, phase, scenarios_count, cards_count, raw_json, imported_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
         packId,
+        userId,
         pack.title,
         pack.phase,
         pack.scenarios.length,
@@ -242,9 +246,12 @@ bridgeRoutes.get("/bridge/packs", async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT id, title, phase, scenarios_count, cards_count, imported_at
      FROM content_packs
+     WHERE user_id = ?
      ORDER BY imported_at DESC
      LIMIT 20`
-  ).all<ContentPackSummary>();
+  )
+    .bind(c.get("userId"))
+    .all<ContentPackSummary>();
 
   return c.json({ packs: results });
 });

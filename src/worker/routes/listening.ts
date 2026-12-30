@@ -67,17 +67,29 @@ function mapClip(row: RawListeningRow): ListeningClip {
 }
 
 listeningRoutes.get("/listening/clips", async (c) => {
+  const userId = c.get("userId");
   const phaseParam = c.req.query("phase");
 
-  let sql = "SELECT * FROM listening_clips WHERE 1=1";
-  const binds: unknown[] = [];
+  let sql = `SELECT
+      lc.id, lc.phase, lc.accent, lc.voice_name, lc.title, lc.topic_tag,
+      lc.transcript_clean, lc.transcript_reduced, lc.reductions_json,
+      lc.questions_json, lc.source,
+      ulp.single_pass_score AS single_pass_score,
+      COALESCE(ulp.shadowing_runs, 0) AS shadowing_runs,
+      ulp.last_practiced_at AS last_practiced_at,
+      lc.created_at
+    FROM listening_clips lc
+    LEFT JOIN user_listening_progress ulp
+      ON ulp.clip_id = lc.id AND ulp.user_id = ?
+    WHERE (lc.user_id IS NULL OR lc.user_id = ?)`;
+  const binds: unknown[] = [userId, userId];
 
   if (phaseParam === "0" || phaseParam === "1" || phaseParam === "2") {
-    sql += " AND phase = ?";
+    sql += " AND lc.phase = ?";
     binds.push(Number(phaseParam));
   }
 
-  sql += " ORDER BY phase ASC, created_at DESC";
+  sql += " ORDER BY lc.phase ASC, lc.created_at DESC";
 
   const { results } = await c.env.DB.prepare(sql)
     .bind(...binds)
@@ -93,40 +105,65 @@ const CompleteClipSchema = z.object({
 
 listeningRoutes.post("/listening/clips/:id/complete", async (c) => {
   const id = c.req.param("id");
+  const userId = c.get("userId");
   const parsed = CompleteClipSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) {
     return c.json({ error: "Некоректні дані прогресу аудіювання." }, 400);
   }
 
-  const existing = await c.env.DB.prepare(
-    "SELECT * FROM listening_clips WHERE id = ?"
+  const clipExists = await c.env.DB.prepare(
+    "SELECT id FROM listening_clips WHERE id = ? AND (user_id IS NULL OR user_id = ?)"
   )
-    .bind(id)
-    .first<RawListeningRow>();
-  if (!existing) {
+    .bind(id, userId)
+    .first<{ id: string }>();
+  if (!clipExists) {
     return c.json({ error: "Аудіоуривок не знайдено." }, 404);
   }
+
+  const existingProgress = await c.env.DB.prepare(
+    `SELECT single_pass_score, shadowing_runs
+     FROM user_listening_progress
+     WHERE user_id = ? AND clip_id = ?`
+  )
+    .bind(userId, id)
+    .first<{ single_pass_score: number | null; shadowing_runs: number }>();
 
   const nowIso = new Date().toISOString();
   const score =
     parsed.data.singlePassScore !== undefined
       ? parsed.data.singlePassScore
-      : existing.single_pass_score;
+      : existingProgress?.single_pass_score ?? null;
   const shadowingRuns =
-    existing.shadowing_runs + (parsed.data.incrementShadowing ? 1 : 0);
+    (existingProgress?.shadowing_runs ?? 0) +
+    (parsed.data.incrementShadowing ? 1 : 0);
 
   await c.env.DB.prepare(
-    `UPDATE listening_clips
-     SET single_pass_score = ?, shadowing_runs = ?, last_practiced_at = ?
-     WHERE id = ?`
+    `INSERT INTO user_listening_progress
+       (user_id, clip_id, single_pass_score, shadowing_runs, last_practiced_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, clip_id) DO UPDATE SET
+       single_pass_score = excluded.single_pass_score,
+       shadowing_runs = excluded.shadowing_runs,
+       last_practiced_at = excluded.last_practiced_at`
   )
-    .bind(score, shadowingRuns, nowIso, id)
+    .bind(userId, id, score, shadowingRuns, nowIso)
     .run();
 
   const updated = await c.env.DB.prepare(
-    "SELECT * FROM listening_clips WHERE id = ?"
+    `SELECT
+       lc.id, lc.phase, lc.accent, lc.voice_name, lc.title, lc.topic_tag,
+       lc.transcript_clean, lc.transcript_reduced, lc.reductions_json,
+       lc.questions_json, lc.source,
+       ulp.single_pass_score AS single_pass_score,
+       COALESCE(ulp.shadowing_runs, 0) AS shadowing_runs,
+       ulp.last_practiced_at AS last_practiced_at,
+       lc.created_at
+     FROM listening_clips lc
+     LEFT JOIN user_listening_progress ulp
+       ON ulp.clip_id = lc.id AND ulp.user_id = ?
+     WHERE lc.id = ? AND (lc.user_id IS NULL OR lc.user_id = ?)`
   )
-    .bind(id)
+    .bind(userId, id, userId)
     .first<RawListeningRow>();
 
   return c.json({ clip: updated ? mapClip(updated) : null });
