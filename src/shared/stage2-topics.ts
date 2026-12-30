@@ -113,7 +113,7 @@ export const MONOLOGUE_TOPICS: MonologueTopic[] = [
   {
     topicKey: "p1-public-transport",
     phase: 1,
-    titleUk: "Громадський транспорт чи власне авто в DACH",
+    titleUk: "Громадський транспорт чи власне авто у Німеччині",
     titleDe: "Öffentliche Verkehrsmittel oder eigenes Auto",
     cuesDe: [
       "Kosten und Zuverlässigkeit im Alltag",
@@ -189,7 +189,7 @@ export const MONOLOGUE_TOPICS: MonologueTopic[] = [
   {
     topicKey: "p2-urban-housing",
     phase: 2,
-    titleUk: "Криза доступного житла у великих містах DACH",
+    titleUk: "Криза доступного житла у великих містах Німеччини",
     titleDe: "Wohnungsknappheit in Metropolen: Lösungsansätze",
     cuesDe: [
       "Ursachen steigender Mieten (Zuzug, Baukosten, Bürokratie)",

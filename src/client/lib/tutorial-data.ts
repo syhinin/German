@@ -143,7 +143,7 @@ export function getAppSectionGuides(phase: Phase): AppSectionGuide[] {
     {
       id: "listening",
       label: "Слухання",
-      what: "Короткі живі уривки з Німеччини, Австрії та Швейцарії (D-A-CH), режим Single-Pass, Selective Shadowing (1.25x → 1.0x) та i+1 подкаст у дорогу.",
+      what: "Короткі живі німецькі уривки (de-DE), режим Single-Pass, Selective Shadowing (1.25x → 1.0x) та i+1 подкаст у дорогу.",
       when: "2–3 рази на тиждень + фоновий подкаст у дорозі.",
       result: "Впевнене сприйняття швидкого темпу на слух із першого разу.",
       tone: "success",
@@ -175,7 +175,7 @@ export function getAppSectionGuides(phase: Phase): AppSectionGuide[] {
     {
       id: "studio",
       label: "Студія",
-      what: "Налаштування твоєї фази (A2→B1 / B1→B2 / B2→C1), режиму 20+10 / 15+15 / 30 хв, голосу D-A-CH, імпорт пакетів Gemini Pro (і запрошення братів для власника).",
+      what: "Налаштування твоєї фази (A2→B1 / B1→B2 / B2→C1), режиму 20+10 / 15+15 / 30 хв, голосу озвучення, імпорт пакетів Gemini Pro (і запрошення братів для власника).",
       when: "Коли хочеш змінити рівень, темп чи додати нові теми.",
       result: "Застосунок повністю підлаштований під твої інтереси й цілі.",
       tone: "neutral",

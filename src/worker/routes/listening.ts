@@ -68,7 +68,6 @@ function mapClip(row: RawListeningRow): ListeningClip {
 
 listeningRoutes.get("/listening/clips", async (c) => {
   const phaseParam = c.req.query("phase");
-  const accentParam = c.req.query("accent");
 
   let sql = "SELECT * FROM listening_clips WHERE 1=1";
   const binds: unknown[] = [];
@@ -76,14 +75,6 @@ listeningRoutes.get("/listening/clips", async (c) => {
   if (phaseParam === "0" || phaseParam === "1" || phaseParam === "2") {
     sql += " AND phase = ?";
     binds.push(Number(phaseParam));
-  }
-  if (
-    accentParam === "de-DE" ||
-    accentParam === "de-AT" ||
-    accentParam === "de-CH"
-  ) {
-    sql += " AND accent = ?";
-    binds.push(accentParam);
   }
 
   sql += " ORDER BY phase ASC, created_at DESC";

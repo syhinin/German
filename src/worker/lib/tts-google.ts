@@ -23,18 +23,12 @@ export function countTtsChars(text: string): number {
 }
 
 /**
- * Resolves any stored voice ID (including legacy Azure D-A-CH voices) to a
- * distinct Google Cloud Chirp 3: HD German voice.
+ * Resolves any stored voice ID (including legacy de-DE-KatjaNeural) to a
+ * Google Cloud Chirp 3: HD Germany German voice.
  */
 export function resolveGoogleChirpVoice(voice: string): string {
   if (voice.startsWith("de-DE-Chirp3-HD-")) {
     return voice;
-  }
-  if (voice === "de-AT-IngridNeural") {
-    return "de-DE-Chirp3-HD-Despina";
-  }
-  if (voice === "de-CH-LeniNeural") {
-    return "de-DE-Chirp3-HD-Charon";
   }
   return "de-DE-Chirp3-HD-Aoede";
 }

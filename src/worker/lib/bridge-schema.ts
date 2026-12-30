@@ -28,7 +28,10 @@ export const CardImportSchema = z.object({
 });
 
 export const ListeningClipImportSchema = z.object({
-  accent: z.enum(["de-DE", "de-AT", "de-CH"]).optional().default("de-DE"),
+  accent: z
+    .string()
+    .optional()
+    .transform(() => "de-DE" as const),
   title: z.string().min(3).max(120),
   topic_tag: z.string().min(2).max(60).optional().default("Alltag & Arbeit"),
   transcript_clean: z.string().min(20).max(2500),

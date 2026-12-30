@@ -224,9 +224,7 @@ function escapeXml(value: string): string {
     .replace(/'/g, "&apos;");
 }
 
-function voiceToLang(voice: string): string {
-  if (voice.startsWith("de-AT")) return "de-AT";
-  if (voice.startsWith("de-CH")) return "de-CH";
+function voiceToLang(): string {
   return "de-DE";
 }
 
@@ -277,7 +275,7 @@ export async function synthesizeSpeech(
   rate = 0.95
 ): Promise<TtsResponse> {
   const safeRate = Math.min(1.4, Math.max(0.7, rate));
-  const lang = voiceToLang(voice);
+  const lang = voiceToLang();
 
   // 1) Google Cloud Chirp 3: HD with D1 shared cache & strict 900,000 chars/month guard
   if (env.GOOGLE_TTS_API_KEY) {

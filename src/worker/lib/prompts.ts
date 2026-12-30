@@ -347,7 +347,7 @@ export function buildDailyPodcastPrompt(
   profile: UserProfile,
   activeChunks: FsrsCard[],
   activePatterns: FossilizationPattern[],
-  accent: string
+  _accent = "de-DE"
 ): string {
   const chunkList = activeChunks
     .slice(0, 6)
@@ -361,7 +361,7 @@ export function buildDailyPodcastPrompt(
   return `You are a German audio-podcast writer creating a short, engaging 2-3 minute i+1 listening digest (approx. 260-340 German words) for a Ukrainian learner listening on the go.
 
 LEVEL: ${PHASE_META[profile.phase].badge}
-ACCENT VARIANT: ${accent} (use standard ${accent} vocabulary naturally — e.g. subtle Servus/Grüezi/Billett if de-AT/de-CH)
+LANGUAGE VARIANT: Standard Germany German (de-DE / Bundesdeutsch) — use natural everyday German spoken in Germany. Avoid Austrian or Swiss regionalisms.
 LEARNER INTERESTS: ${profile.interests.join(", ")}
 GRAMMAR FOCUS TO MODEL NATURALLY: ${patterns || "clear Satzklammer and Nebensätze"}
 

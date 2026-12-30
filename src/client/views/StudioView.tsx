@@ -267,7 +267,7 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
           show_hints: showHints,
           weekly_goal: weeklyGoal,
           tts_voice: ttsVoice,
-          interests: interests.length > 0 ? interests : ["Alltag in DACH"],
+          interests: interests.length > 0 ? interests : ["Alltag in Deutschland"],
         }),
       });
       onProfileSaved(res.profile);
@@ -684,7 +684,7 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
 
           <div>
             <label className="text-secondary mb-1.5 block text-xs font-semibold">
-              Голос D-A-CH (TTS)
+              Голос озвучення (Німеччина)
             </label>
             <CustomSelect
               value={ttsVoice}

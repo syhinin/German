@@ -218,16 +218,16 @@ describe("Gemini Pro Content Bridge parser", () => {
         phase: 1,
         listening_clips: [
           {
-            accent: "de-CH",
-            title: "Zug nach Bern",
-            transcript_clean: "Grüezi! Das Billett nach Bern kostet dreißig Franken.",
+            accent: "de-DE",
+            title: "Zug nach München",
+            transcript_clean: "Hallo! Das Deutschlandticket gilt auch auf der Strecke nach München.",
             reductions: [
-              { spoken: "Billett", standard: "Fahrkarte", noteUk: "Швейцарський стандарт" },
+              { spoken: "nach’m", standard: "nach dem", noteUk: "Розмовне скорочення" },
             ],
             questions: [
               {
-                questionUk: "Що таке Billett?",
-                options: ["Квиток", "Перон"],
+                questionUk: "Чи діє Deutschlandticket?",
+                options: ["Так", "Ні"],
                 correctIndex: 0,
               },
             ],
@@ -236,7 +236,7 @@ describe("Gemini Pro Content Bridge parser", () => {
       })
     );
     expect(parsed.listening_clips).toHaveLength(1);
-    expect(parsed.listening_clips[0].accent).toBe("de-CH");
+    expect(parsed.listening_clips[0].accent).toBe("de-DE");
   });
 });
 
@@ -426,18 +426,15 @@ describe("Google Cloud Chirp 3 HD TTS guard & helpers", () => {
     expect(countTtsChars("😀")).toBe(1);
   });
 
-  it("maps legacy Azure D-A-CH voices to Chirp 3 HD German voices", () => {
+  it("maps legacy de-DE voices to Chirp 3 HD German voices", () => {
     expect(resolveGoogleChirpVoice("de-DE-Chirp3-HD-Fenrir")).toBe(
       "de-DE-Chirp3-HD-Fenrir"
     );
     expect(resolveGoogleChirpVoice("de-DE-KatjaNeural")).toBe(
       "de-DE-Chirp3-HD-Aoede"
     );
-    expect(resolveGoogleChirpVoice("de-AT-IngridNeural")).toBe(
-      "de-DE-Chirp3-HD-Despina"
-    );
-    expect(resolveGoogleChirpVoice("de-CH-LeniNeural")).toBe(
-      "de-DE-Chirp3-HD-Charon"
+    expect(resolveGoogleChirpVoice("unknown-voice")).toBe(
+      "de-DE-Chirp3-HD-Aoede"
     );
   });
 

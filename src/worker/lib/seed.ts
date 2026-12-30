@@ -212,7 +212,7 @@ export async function seedNewMember(
       .prepare(
         `INSERT OR IGNORE INTO user_profile
          (id, role, display_name, telegram_user_id, telegram_chat_id, phase, target_exam, session_mode, speech_rate, show_hints, interests_json, weekly_goal, tts_voice, updated_at)
-         VALUES (?, 'member', ?, ?, ?, ?, 'universal', '20+10', 0.9, ?, ?, 6, 'de-DE-KatjaNeural', ?)`
+         VALUES (?, 'member', ?, ?, ?, ?, 'universal', '20+10', 0.9, ?, ?, 6, 'de-DE-Chirp3-HD-Aoede', ?)`
       )
       .bind(
         opts.userId,
@@ -221,7 +221,7 @@ export async function seedNewMember(
         opts.telegramChatId,
         opts.phase,
         showHints,
-        JSON.stringify(["IT & Arbeit", "Alltag in DACH", "Reisen & Kultur"]),
+        JSON.stringify(["IT & Arbeit", "Alltag in Deutschland", "Reisen & Kultur"]),
         now
       ),
     ...buildStarterUserStatements(db, opts.userId, opts.phase, now),
@@ -241,10 +241,10 @@ export async function ensureSeeded(db: D1Database): Promise<void> {
         .prepare(
           `INSERT OR IGNORE INTO user_profile
           (id, role, display_name, phase, target_exam, session_mode, speech_rate, show_hints, interests_json, weekly_goal, tts_voice, updated_at)
-          VALUES ('owner', 'owner', 'Власник', 0, 'universal', '20+10', 0.9, 1, ?, 6, 'de-DE-KatjaNeural', ?)`
+          VALUES ('owner', 'owner', 'Власник', 0, 'universal', '20+10', 0.9, 1, ?, 6, 'de-DE-Chirp3-HD-Aoede', ?)`
         )
         .bind(
-          JSON.stringify(["IT & Arbeit", "Alltag in DACH", "Reisen & Kultur"]),
+          JSON.stringify(["IT & Arbeit", "Alltag in Deutschland", "Reisen & Kultur"]),
           now
         ),
 
@@ -256,9 +256,9 @@ export async function ensureSeeded(db: D1Database): Promise<void> {
           (id, phase, day_of_week, kind, title, topic_tag, ai_role, situation_uk, situation_de, system_prompt, target_connectors_json, hints_json, source, created_at)
           VALUES
           ('sc-p0-d1', 0, 1, 'dialogue', 'Кава-брейк і плани на тиждень', 'Alltag & Arbeit', 'Kollege Lukas aus dem Team', 'Ти зустрів колегу Лукаса на кухні в офісі в понеділок зранку. Розкажи, як пройшли вихідні, і узгодь зустріч щодо поточного завдання на цьому тижні.', 'Du triffst deinen Kollegen Lukas am Montagmorgen in der Büroküche. Ihr sprecht kurz über das Wochenende und plant ein kurzes Meeting für diese Woche.', 'Du bist Lukas, ein freundlicher Kollege in einem kleinen IT-Team. Sprich natürliches, klares Deutsch auf A2+/B1-Niveau. Stelle Fragen, die zu Begründungen (weil/dass) und Terminabsprachen (am/um/auf) einladen.', ?, ?, 'builtin', ?),
-          ('sc-p0-d2', 0, 2, 'roleplay', 'Замовлення в ресторані та невелика проблема', 'Alltag in DACH', 'Kellnerin Hannah', 'Ти прийшов на обід у німецький ресторан. Тобі принесли не ту страву або забули напій. Ввічливо поясни проблему, попроси заміну та спитай про рахунок.', 'Du bist im Restaurant zum Mittagessen. Es gibt ein kleines Problem mit deiner Bestellung. Erkläre die Situation höflich, bitte um eine Lösung und frage nach der Rechnung.', 'Du bist Hannah, eine aufmerksame, aber beschäftigte Kellnerin in München. Reagiere realistisch und höflich. Fordere den Lerner sanft auf, Wünsche mit "könnte/hätte gerne" und klare Begründungen zu formulieren.', ?, ?, 'builtin', ?),
+          ('sc-p0-d2', 0, 2, 'roleplay', 'Замовлення в ресторані та невелика проблема', 'Alltag in Deutschland', 'Kellnerin Hannah', 'Ти прийшов на обід у німецький ресторан. Тобі принесли не ту страву або забули напій. Ввічливо поясни проблему, попроси заміну та спитай про рахунок.', 'Du bist im Restaurant zum Mittagessen. Es gibt ein kleines Problem mit deiner Bestellung. Erkläre die Situation höflich, bitte um eine Lösung und frage nach der Rechnung.', 'Du bist Hannah, eine aufmerksame, aber beschäftigte Kellnerin in München. Reagiere realistisch und höflich. Fordere den Lerner sanft auf, Wünsche mit "könnte/hätte gerne" und klare Begründungen zu formulieren.', ?, ?, 'builtin', ?),
           ('sc-p0-d3', 0, 3, 'roleplay', 'Статус проєкту та затримка дедлайну', 'IT & Arbeit', 'Teamleiterin Frau Weber', 'Потрібно коротко доповісти керівниці, що частина завдання затримується через технічну проблему або очікування відповіді. Поясни причину й запропонуй новий план.', 'Du musst deiner Teamleiterin kurz erklären, dass eine Aufgabe etwas länger dauert. Nenne den Grund, sag, auf wen oder was du wartest, und schlage eine Lösung vor.', 'Du bist Frau Weber, eine konstruktive aber direkte Teamleiterin. Frage konkret nach: Woran liegt es? Auf wen wartest du genau? Wann können wir mit dem Ergebnis rechnen?', ?, ?, 'builtin', ?),
-          ('sc-p0-d4', 0, 4, 'roleplay', 'Дзвінок орендодавцю щодо ремонту', 'Alltag in DACH', 'Vermieter Herr Becker', 'У твоїй квартирі погано працює опалення або протікає кран на кухні. Поясни проблему господарю житла та домовся про день і час візиту майстра.', 'In deiner Wohnung gibt es ein Problem mit der Heizung oder dem Wasserhahn. Ruf deinen Vermieter an, beschreibe das Problem genau und vereinbare einen Termin für den Handwerker.', 'Du bist Herr Becker, ein etwas beschäftigter Vermieter. Frage genau nach Ort (Wo? In der Küche/im Bad?), Dauer (seit wann?) und Verfügbarkeit (Wann sind Sie zu Hause?).', ?, ?, 'builtin', ?),
+          ('sc-p0-d4', 0, 4, 'roleplay', 'Дзвінок орендодавцю щодо ремонту', 'Alltag in Deutschland', 'Vermieter Herr Becker', 'У твоїй квартирі погано працює опалення або протікає кран на кухні. Поясни проблему господарю житла та домовся про день і час візиту майстра.', 'In deiner Wohnung gibt es ein Problem mit der Heizung oder dem Wasserhahn. Ruf deinen Vermieter an, beschreibe das Problem genau und vereinbare einen Termin für den Handwerker.', 'Du bist Herr Becker, ein etwas beschäftigter Vermieter. Frage genau nach Ort (Wo? In der Küche/im Bad?), Dauer (seit wann?) und Verfügbarkeit (Wann sind Sie zu Hause?).', ?, ?, 'builtin', ?),
           ('sc-p0-d5', 0, 5, 'dialogue', 'Планування короткої поїздки на вихідні', 'Reisen & Kultur', 'Freundin Mia', 'Ви з подругою Мією обираєте між горами та старим містом на вихідні. Порівняй обидва варіанти, вислов власну думку й домовся про транспорт і бюджет.', 'Du planst mit deiner Freundin Mia einen Wochenendausflug. Ihr entscheidet zwischen den Bergen und einer historischen Stadt. Vergleiche beide Ideen und plant die Anreise.', 'Du bist Mia, unternehmungslustig und direkt. Schlage eine Alternative vor, damit der Lerner mit "obwohl", "deshalb" oder "lieber" begründen muss, warum er eine Option bevorzugt.', ?, ?, 'builtin', ?),
           ('sc-p0-d6', 0, 6, 'review', 'Тижневе повторення: улюблена звичка або хобі', 'Alltag & Reflexion', 'Sprachpartner Jonas', 'Поговори з Йонасом про те, що допомагає тобі вивчати німецьку або відпочивати після роботи. Спробуй впевнено вжити щонайменше 2 цільові конектори без пауз.', 'Erzähle deinem Sprachpartner Jonas von deinen Lern- oder Freizeitgewohnheiten. Erkläre, was gut funktioniert, was schwierig ist und was du nächste Woche ändern möchtest.', 'Du bist Jonas, ein neugieriger Gesprächspartner. Greife Antworten auf und stelle Rückfragen zu Gründen (warum?), Bedingungen (wenn...) und Plänen für die nächste Woche.', ?, ?, 'builtin', ?),
           ('sc-p1-d1', 1, 1, 'debate', 'Homeoffice vs. Büro: де продуктивність вища?', 'IT & Arbeit', 'Kollege Stefan (eher pro Büro)', 'Обговори з колегою, як найкраще організувати гібридну роботу для команди: 2 дні в офісі чи повний remote.', 'Diskutiere mit Stefan über ein sinnvolles Hybrid-Arbeitsmodell. Er bevorzugt mehr Präsenz im Büro, du darfst deine Position vertreten.', 'Du bist Stefan, ein erfahrener Kollege mit klarer Pro-Büro-Meinung. Bleibe freundlich, aber hinterfrage pauschale Aussagen und provoziere präzise Vergleiche.', ?, ?, 'builtin', ?),
@@ -372,7 +372,7 @@ async function seedListeningClips(db: D1Database, now: string): Promise<void> {
       id: "lc-p0-de",
       phase: 0,
       accent: "de-DE",
-      voice_name: "de-DE-KatjaNeural",
+      voice_name: "de-DE-Chirp3-HD-Aoede",
       title: "Kurze Pause im Büro (Berlin)",
       topic_tag: "Alltag & Arbeit",
       transcript_clean:
@@ -403,18 +403,18 @@ async function seedListeningClips(db: D1Database, now: string): Promise<void> {
     {
       id: "lc-p0-at",
       phase: 0,
-      accent: "de-AT",
-      voice_name: "de-AT-IngridNeural",
-      title: "Wochenendplan in Wien (Österreich)",
+      accent: "de-DE",
+      voice_name: "de-DE-Chirp3-HD-Despina",
+      title: "Wochenendplan in München",
       topic_tag: "Reisen & Kultur",
       transcript_clean:
-        "Servus! Am Samstag wollen wir eigentlich in die Berge fahren, aber ich habe gerade den Wetterbericht gesehen. Obwohl es am Vormittag noch sonnig sein soll, fängt es am Nachmittag wahrscheinlich zu regnen an. Deshalb bleiben wir vielleicht lieber in Wien und gehen in eine Ausstellung oder ins Kaffeehaus.",
+        "Hallo! Am Samstag wollen wir eigentlich in die Berge fahren, aber ich habe gerade den Wetterbericht gesehen. Obwohl es am Vormittag noch sonnig sein soll, fängt es am Nachmittag wahrscheinlich zu regnen an. Deshalb bleiben wir vielleicht lieber in München und gehen in eine Ausstellung oder in ein Café.",
       transcript_reduced:
-        "Servus! Am Samstag woll’n wir eigentlich in d’ Berge fahr’n, aber i hab grad den Wetterbericht g'sehen. Obwohl’s am Vormittag noch sonnig sein soll, fangt’s am Nachmittag wahrscheinlich zum Regnen an. Deshalb bleib’n wir vielleicht lieber in Wien und geh’n in a Ausstellung oder ins Kaffeehaus.",
+        "Hi! Am Samstag woll’n wir eigentlich in die Berge fahr’n, aber ich hab grad den Wetterbericht g'sehen. Obwohl’s am Vormittag noch sonnig sein soll, fängt’s am Nachmittag wahrscheinlich an zu regnen. Deshalb bleib’n wir vielleicht lieber in München und geh’n in ’ne Ausstellung oder ins Café.",
       reductions: [
-        { spoken: "Servus", standard: "Hallo / Tschüss", noteUk: "Стандартне дружнє вітання в Австрії та Баварії" },
-        { spoken: "obwohl’s", standard: "obwohl es", noteUk: "Злиття займенника es зі сполучником" },
-        { spoken: "a Ausstellung", standard: "eine Ausstellung", noteUk: "Австрійське розмовне скорочення артикля" },
+        { spoken: "woll’n / fahr’n", standard: "wollen / fahren", noteUk: "Типове розмовне скорочення закінчення -en у Німеччині" },
+        { spoken: "obwohl’s", standard: "obwohl es", noteUk: "Злиття займенника es зі сполучником у швидкому мовленні" },
+        { spoken: "’ne Ausstellung", standard: "eine Ausstellung", noteUk: "Ненаголошений артикль eine скорочується до ’ne" },
       ],
       questions: [
         {
@@ -425,9 +425,9 @@ async function seedListeningClips(db: D1Database, now: string): Promise<void> {
         },
         {
           questionUk: "Який запасний план пропонує спікер?",
-          options: ["Залишитися у Відні (виставка або кав’ярня)", "Поїхати поїздом у Мюнхен", "Працювати з дому"],
+          options: ["Залишитися в Мюнхені (виставка або кафе)", "Поїхати поїздом у Гамбург", "Працювати з дому"],
           correctIndex: 0,
-          explanationUk: "«Deshalb bleiben wir vielleicht lieber in Wien...».",
+          explanationUk: "«Deshalb bleiben wir vielleicht lieber in München...».",
         },
       ],
     },
@@ -435,7 +435,7 @@ async function seedListeningClips(db: D1Database, now: string): Promise<void> {
       id: "lc-p1-de",
       phase: 1,
       accent: "de-DE",
-      voice_name: "de-DE-KatjaNeural",
+      voice_name: "de-DE-Chirp3-HD-Aoede",
       title: "Hybrides Arbeiten im Team-Alltag",
       topic_tag: "IT & Arbeit",
       transcript_clean:
@@ -465,31 +465,31 @@ async function seedListeningClips(db: D1Database, now: string): Promise<void> {
     {
       id: "lc-p1-ch",
       phase: 1,
-      accent: "de-CH",
-      voice_name: "de-CH-LeniNeural",
-      title: "Pünktlichkeit und Zugreisen (Schweizer Hochdeutsch)",
+      accent: "de-DE",
+      voice_name: "de-DE-Chirp3-HD-Charon",
+      title: "Pünktlichkeit und Pendeln mit der Bahn",
       topic_tag: "Reisen & Kultur",
       transcript_clean:
-        "Grüezi! In der Schweiz verlassen sich die meisten Berufspendler auf den öffentlichen Verkehr. Obwohl das Billett auf den ersten Blick recht teuer wirkt, lohnt sich ein Jahresabonnement sehr schnell. Wenn man regelmäßig zwischen Zürich und Bern unterwegs ist, kann man im Zug sogar konzentriert arbeiten, statt im Stau zu stehen.",
+        "Guten Tag! In Deutschland verlassen sich viele Berufspendler auf den öffentlichen Nahverkehr. Obwohl die Züge nicht immer pünktlich sind, lohnt sich das Deutschlandticket für regelmäßige Fahrten sehr schnell. Wenn man oft zwischen größeren Städten unterwegs ist, kann man im Zug sogar konzentriert arbeiten, statt im Stau zu stehen.",
       transcript_reduced:
-        "Grüezi! Bei uns verlassen sich die meisten Pendler auf den ÖV. Auch wenn das Billett erst mal ziemlich teuer wirkt, rechnet sich ein Abo doch recht schnell. Wenn man oft zwischen Zürich und Bern unterwegs ist, lässt sich im Zug sogar gut arbeiten, statt im Stau festzuhängen.",
+        "Hallo! Bei uns verlassen sich viele Pendler auf den ÖPNV. Auch wenn die Züge nich immer pünktlich sin, rechnet sich das Deutschlandticket doch recht schnell. Wenn man oft zwischen größeren Städten unterwegs ist, lässt sich im Zug sogar gut arbeiten, statt im Stau festzuhängen.",
       reductions: [
-        { spoken: "Grüezi", standard: "Guten Tag", noteUk: "Ввічливе стандартне вітання в німецькомовній Швейцарії" },
-        { spoken: "das Billett", standard: "die Fahrkarte", noteUk: "Швейцарський стандартний гельветизм (також на іспитах!)" },
-        { spoken: "ÖV", standard: "öffentlicher Verkehr", noteUk: "Поширена абревіатура в CH/AT" },
+        { spoken: "ÖPNV", standard: "öffentlicher Personennahverkehr", noteUk: "Стандартна німецька абревіатура для міського й регіонального транспорту" },
+        { spoken: "nich / sin", standard: "nicht / sind", noteUk: "Типове розмовне випадіння кінцевого -t / -d у Німеччині" },
+        { spoken: "rechnet sich", standard: "lohnt sich", noteUk: "Природний синонім до «окупається / вигідно»" },
       ],
       questions: [
         {
-          questionUk: "Що означає швейцарське слово «das Billett»?",
-          options: ["Квиток на транспорт", "Валіза", "Перон"],
-          correctIndex: 0,
-          explanationUk: "У Schweizer Hochdeutsch Billett = Fahrkarte.",
+          questionUk: "Чому багатьом вигідне Deutschlandticket?",
+          options: ["Воно діє лише на вихідних", "Воно швидко окупається при регулярних поїздках", "Воно дає знижку в готелях"],
+          correctIndex: 1,
+          explanationUk: "«...lohnt sich das Deutschlandticket für regelmäßige Fahrten sehr schnell».",
         },
         {
-          questionUk: "Чому вигідно купувати річний абонемент?",
-          options: ["Він діє лише на вихідних", "Він швидко окупається при регулярних поїздках", "Він дає знижку в готелях"],
-          correctIndex: 1,
-          explanationUk: "«...lohnt sich ein Jahresabonnement sehr schnell».",
+          questionUk: "Яку перевагу поїзда згадує спікер?",
+          options: ["Можна зосереджено працювати замість стояння в заторі", "Усі квитки безкоштовні", "Поїзди ніколи не запізнюються"],
+          correctIndex: 0,
+          explanationUk: "«...kann man im Zug sogar konzentriert arbeiten, statt im Stau zu stehen».",
         },
       ],
     },
@@ -497,7 +497,7 @@ async function seedListeningClips(db: D1Database, now: string): Promise<void> {
       id: "lc-p2-de",
       phase: 2,
       accent: "de-DE",
-      voice_name: "de-DE-KatjaNeural",
+      voice_name: "de-DE-Chirp3-HD-Aoede",
       title: "KI-Regulierung zwischen Rechtssicherheit und Innovation",
       topic_tag: "Gesellschaft & Tech",
       transcript_clean:
@@ -527,9 +527,9 @@ async function seedListeningClips(db: D1Database, now: string): Promise<void> {
     {
       id: "lc-p2-at",
       phase: 2,
-      accent: "de-AT",
-      voice_name: "de-AT-IngridNeural",
-      title: "Nachhaltige Stadtplanung im D-A-CH-Raum",
+      accent: "de-DE",
+      voice_name: "de-DE-Chirp3-HD-Fenrir",
+      title: "Nachhaltige Stadtplanung in Deutschland",
       topic_tag: "Alltag & Gesellschaft",
       transcript_clean:
         "Angesichts steigender Sommerhitze stehen zahlreiche europäische Großstädte unter erheblichem Handlungsdruck. Studien zufolge sollen begrünte Fassaden und schattige Plätze die Oberflächentemperatur spürbar senken. Nichtsdestotrotz lassen sich solche Maßnahmen nur dann zügig realisieren, wenn die Kommunen den dafür erforderlichen finanziellen Spielraum erhalten.",

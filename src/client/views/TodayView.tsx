@@ -360,7 +360,7 @@ export function TodayView({
         </div>
       </section>
 
-      {/* Stage 2 Quick Launch: Monologue + D-A-CH Listening */}
+      {/* Stage 2 Quick Launch: Monologue + Listening */}
       <div className="grid gap-3 sm:grid-cols-2">
         <button
           type="button"
@@ -395,7 +395,7 @@ export function TodayView({
             <Headphones className="h-5 w-5" />
           </div>
           <div>
-            <div className="text-sm font-bold">D-A-CH + Shadowing</div>
+            <div className="text-sm font-bold">Слухання + Shadowing</div>
             <div className="text-secondary mt-0.5 text-xs">
               Single-Pass, редукції та подкаст у дорогу (i+1)
             </div>

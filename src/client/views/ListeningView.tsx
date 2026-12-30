@@ -17,7 +17,6 @@ import { hapticNotify } from "../lib/telegram";
 import { CustomSelect } from "../components/CustomSelect";
 import { SegmentedTabs } from "../components/SegmentedTabs";
 import type {
-  DachAccent,
   DailyPodcast,
   ListeningClip,
   UserProfile,
@@ -27,16 +26,8 @@ interface ListeningViewProps {
   profile: UserProfile;
 }
 
-const ACCENT_CHIPS: { value: "all" | DachAccent; label: string }[] = [
-  { value: "all", label: "Усі D-A-CH" },
-  { value: "de-DE", label: "DE" },
-  { value: "de-AT", label: "AT" },
-  { value: "de-CH", label: "CH" },
-];
-
 export function ListeningView({ profile }: ListeningViewProps) {
   const [subTab, setSubTab] = useState<"shadowing" | "podcast">("shadowing");
-  const [accentFilter, setAccentFilter] = useState<"all" | DachAccent>("all");
   const [clips, setClips] = useState<ListeningClip[]>([]);
   const [selectedClipId, setSelectedClipId] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -63,10 +54,7 @@ export function ListeningView({ profile }: ListeningViewProps) {
 
   const loadClips = useCallback(async () => {
     try {
-      const q = accentFilter !== "all" ? `?accent=${accentFilter}` : "";
-      const res = await apiFetch<{ clips: ListeningClip[] }>(
-        `/api/listening/clips${q}`
-      );
+      const res = await apiFetch<{ clips: ListeningClip[] }>("/api/listening/clips");
       setClips(res.clips);
       if (res.clips.length > 0 && !res.clips.some((c) => c.id === selectedClipId)) {
         const preferred =
@@ -76,7 +64,7 @@ export function ListeningView({ profile }: ListeningViewProps) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Помилка завантаження аудіо.");
     }
-  }, [accentFilter, profile.phase, selectedClipId]);
+  }, [profile.phase, selectedClipId]);
 
   const loadPodcasts = useCallback(async () => {
     try {
@@ -256,7 +244,7 @@ export function ListeningView({ profile }: ListeningViewProps) {
         options={[
           {
             value: "shadowing",
-            label: "D-A-CH + Shadowing",
+            label: "Аудіювання + Shadowing",
             icon: <Headphones className="h-3.5 w-3.5" />,
           },
           {
@@ -275,35 +263,17 @@ export function ListeningView({ profile }: ListeningViewProps) {
 
       {subTab === "shadowing" && (
         <div className="space-y-4">
-          {/* Accent Filter + Clip Picker */}
-          <section className="card space-y-3 p-4">
-            <div className="flex flex-wrap gap-1.5">
-              {ACCENT_CHIPS.map((chip) => {
-                const active = accentFilter === chip.value;
-                return (
-                  <button
-                    key={chip.value}
-                    type="button"
-                    onClick={() => {
-                      setAccentFilter(chip.value);
-                      resetClipState();
-                    }}
-                    className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                      active ? "badge-accent" : "badge-neutral"
-                    }`}
-                  >
-                    {chip.label}
-                  </button>
-                );
-              })}
-            </div>
-
+          {/* Clip Picker */}
+          <section className="card space-y-2 p-4">
+            <label className="text-secondary block text-xs font-medium">
+              Обери аудіоуривок (de-DE):
+            </label>
             {clips.length > 0 && (
               <CustomSelect
                 value={activeClip?.id ?? ""}
                 options={clips.map((c) => ({
                   value: c.id,
-                  label: `[${c.accent}] ${c.title}`,
+                  label: c.title,
                   sublabel: `Фаза ${c.phase} · ${c.topic_tag}`,
                 }))}
                 onChange={(val) => {
@@ -522,7 +492,7 @@ export function ListeningView({ profile }: ListeningViewProps) {
             <h2 className="text-base font-bold">Особистий «Подкаст у дорогу» (i+1)</h2>
             <p className="text-secondary text-xs leading-relaxed">
               Генерує короткий 2–3-хвилинний німецький аудіодайджест із твоїх
-              активних FSRS-чанків та інтересів (ротація DE / AT / CH). Можна
+              активних карток та інтересів (стандартна німецька, de-DE). Можна
               озвучити прямо тут або надіслати в Telegram.
             </p>
             <button
@@ -586,12 +556,7 @@ export function ListeningView({ profile }: ListeningViewProps) {
                     type="button"
                     onClick={() =>
                       void speakGerman(pod.script_de, {
-                        voice:
-                          pod.accent === "de-AT"
-                            ? "de-AT-IngridNeural"
-                            : pod.accent === "de-CH"
-                            ? "de-CH-LeniNeural"
-                            : "de-DE-KatjaNeural",
+                        voice: profile.tts_voice,
                         rate: profile.speech_rate,
                       })
                     }

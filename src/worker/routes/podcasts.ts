@@ -2,7 +2,6 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv, AppVariables } from "../types";
 import {
-  ACCENT_TO_VOICE,
   type DachAccent,
   type DailyPodcast,
   type Phase,
@@ -89,17 +88,13 @@ podcastRoutes.get("/podcasts", async (c) => {
 });
 
 const GenerateSchema = z.object({
-  accent: z.enum(["de-DE", "de-AT", "de-CH"]).optional(),
+  accent: z.literal("de-DE").optional(),
   sendToTelegram: z.boolean().optional().default(false),
 });
 
 podcastRoutes.post("/podcasts/generate", async (c) => {
   const parsed = GenerateSchema.safeParse(await c.req.json().catch(() => ({})));
-  const accents: DachAccent[] = ["de-DE", "de-AT", "de-CH"];
-  const pickedAccent: DachAccent =
-    parsed.success && parsed.data.accent
-      ? parsed.data.accent
-      : accents[new Date().getUTCDay() % accents.length];
+  const pickedAccent: DachAccent = "de-DE";
 
   const userId = c.get("userId");
   const [profile, recentCards, activePatterns] = await Promise.all([
@@ -129,11 +124,10 @@ podcastRoutes.post("/podcasts/generate", async (c) => {
     );
 
     let audioId: string | null = null;
-    const voice = ACCENT_TO_VOICE[pickedAccent];
     const tts = await synthesizeSpeech(
       c.env,
       data.scriptDe,
-      voice,
+      profile.tts_voice,
       profile.speech_rate
     );
     if (tts.mode === "audio") {
