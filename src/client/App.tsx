@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  BookOpen,
   CalendarCheck,
   GraduationCap,
   Headphones,
@@ -191,7 +192,7 @@ export function App() {
   return (
     <div className="mx-auto min-h-screen max-w-3xl px-3.5 pb-24 pt-4 sm:px-5">
       {/* Clean Brand Header */}
-      <header className="mb-5 flex items-center justify-between gap-2">
+      <header className="mb-5 flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => {
@@ -233,6 +234,22 @@ export function App() {
               Telegram
             </span>
           )}
+          <button
+            type="button"
+            onClick={() => setShowTutorial(true)}
+            className="flex h-9 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold transition sm:gap-1.5"
+            style={{
+              backgroundColor: showTutorial ? "var(--accent-soft)" : "var(--bg-card)",
+              color: showTutorial ? "var(--accent-text)" : "var(--text-primary)",
+              border: `1px solid ${
+                showTutorial ? "var(--accent-border)" : "var(--border-strong)"
+              }`,
+            }}
+            title="Інтерактивний туторіал"
+          >
+            <BookOpen className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+            <span>Туторіал</span>
+          </button>
           <button
             type="button"
             onClick={() => setRoute("radar")}
@@ -352,7 +369,6 @@ export function App() {
           onOpenMonologue={() => setRoute("monologue")}
           onOpenListening={() => setRoute("listening")}
           onOpenPractice={() => setRoute("practice")}
-          onOpenTutorial={() => setShowTutorial(true)}
         />
       )}
 

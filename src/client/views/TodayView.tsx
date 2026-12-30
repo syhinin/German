@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   ArrowRight,
-  BookOpen,
   Check,
   CheckCircle2,
   Circle,
@@ -34,7 +33,6 @@ interface TodayViewProps {
   onOpenMonologue: () => void;
   onOpenListening: () => void;
   onOpenPractice: () => void;
-  onOpenTutorial: () => void;
   starting: boolean;
 }
 
@@ -47,7 +45,6 @@ export function TodayView({
   onOpenMonologue,
   onOpenListening,
   onOpenPractice,
-  onOpenTutorial,
   starting,
 }: TodayViewProps) {
   const { profile, scenario, phaseScenarios, session } = data;
@@ -126,27 +123,16 @@ export function TodayView({
             </h1>
             <p className="text-secondary mt-1 text-sm">{phaseInfo.subtitle}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="card-subtle flex items-center gap-2.5 px-3.5 py-2 text-xs">
-              <Clock className="h-4 w-4" style={{ color: "var(--accent)" }} />
-              <div>
-                <div className="font-semibold" style={{ color: "var(--text-primary)" }}>
-                  {profile.session_mode} хв/день
-                </div>
-                <div className="text-muted">
-                  {isSplit ? "Сендвіч сну" : "Суцільна сесія"}
-                </div>
+          <div className="card-subtle flex items-center gap-2.5 px-3.5 py-2 text-xs">
+            <Clock className="h-4 w-4" style={{ color: "var(--accent)" }} />
+            <div>
+              <div className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                {profile.session_mode} хв/день
+              </div>
+              <div className="text-muted">
+                {isSplit ? "Сендвіч сну" : "Суцільна сесія"}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onOpenTutorial}
-              className="btn-secondary flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold"
-              title="Пройти інтерактивний гайд ще раз"
-            >
-              <BookOpen className="h-4 w-4" style={{ color: "var(--accent)" }} />
-              Як користуватись · Туторіал
-            </button>
           </div>
         </div>
 
