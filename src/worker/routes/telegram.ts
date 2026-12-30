@@ -9,7 +9,11 @@ import {
   getUserProfile,
 } from "../lib/db-helpers";
 import { ensureSeeded, seedNewMember } from "../lib/seed";
-import { getEndOfMonthInfo } from "../lib/monthly";
+import {
+  evaluateUserReminders,
+  normalizeReminderSettings,
+  parseReminderState,
+} from "../lib/reminders";
 
 export const telegramRoutes = new Hono<{
   Bindings: AppEnv;
@@ -309,13 +313,52 @@ telegramRoutes.post("/webhook/telegram", async (c) => {
   ]);
 
   let reply: string;
-  if (textLower.startsWith("/status")) {
+  if (textLower.startsWith("/reminders")) {
+    const arg = textLower.replace(/^\/reminders(@\w+)?\s*/, "").trim();
+    if (arg === "off" || arg === "stop" || arg === "вимк") {
+      const next = normalizeReminderSettings({ enabled: false }, profile.reminders);
+      await c.env.DB.prepare(
+        "UPDATE user_profile SET reminders_json = ?, updated_at = ? WHERE id = ?"
+      )
+        .bind(JSON.stringify(next), new Date().toISOString(), activeUserId)
+        .run();
+      reply =
+        `🔕 Усі нагадування для <b>${profile.display_name}</b> вимкнено.\n` +
+        `Щоб увімкнути знову: <code>/reminders on</code> або у розділі «Студія».`;
+    } else if (arg === "on" || arg === "start" || arg === "увімк") {
+      const next = normalizeReminderSettings({ enabled: true }, profile.reminders);
+      await c.env.DB.prepare(
+        "UPDATE user_profile SET reminders_json = ?, updated_at = ? WHERE id = ?"
+      )
+        .bind(JSON.stringify(next), new Date().toISOString(), activeUserId)
+        .run();
+      reply =
+        `🔔 Нагадування для <b>${profile.display_name}</b> увімкнено!\n` +
+        `Ранок: ${next.morning_enabled ? next.morning_time : "вимк"} · Вечір: ${next.evening_enabled ? next.evening_time : "вимк"} (${next.timezone}).\n` +
+        `Детальне налаштування: «Студія → Нагадування».`;
+    } else {
+      const r = profile.reminders;
+      reply =
+        `<b>Нагадування (${profile.display_name})</b>\n` +
+        `• Статус: ${r.enabled ? "🔔 Увімкнено" : "🔕 Вимкнено"}\n` +
+        `• Ранок (Картки): ${r.morning_enabled ? r.morning_time : "вимк"}\n` +
+        `• Вечір (Діалог): ${r.evening_enabled ? r.evening_time : "вимк"}\n` +
+        `• Місячний підсумок: ${r.monthly_enabled ? `за ${r.monthly_days_before_end} дн. до кінця` : "вимк"}\n` +
+        `• Пояс: ${r.timezone}\n\n` +
+        `Швидке керування: <code>/reminders on</code> або <code>/reminders off</code>. Точний час і дні — у розділі «Студія».`;
+    }
+  } else if (textLower.startsWith("/status")) {
+    const r = profile.reminders;
+    const remLine = r.enabled
+      ? `🔔 ${r.morning_enabled ? r.morning_time : "—"} / ${r.evening_enabled ? r.evening_time : "—"} (${r.timezone})`
+      : "🔕 вимкнено";
     reply =
       `<b>DeutschSprint — статус (${profile.display_name})</b>\n` +
       `Фаза: ${profile.phase === 0 ? "A2 → B1" : profile.phase === 1 ? "B1 → B2" : "B2 → C1"}\n` +
       `Режим: ${profile.session_mode} хв/день\n` +
       `Карток FSRS до повторення: <b>${dueCount}</b>\n` +
-      `Сьогоднішня сесія: ${session?.dialogue_done ? "✅ діалог виконано" : "⏳ ще не пройдена"}`;
+      `Сьогоднішня сесія: ${session?.dialogue_done ? "✅ діалог виконано" : "⏳ ще не пройдена"}\n` +
+      `Нагадування: ${remLine}`;
   } else if (textLower.startsWith("/today")) {
     reply =
       `<b>План на сьогодні (${profile.session_mode} хв)</b>\n` +
@@ -326,8 +369,8 @@ telegramRoutes.post("/webhook/telegram", async (c) => {
   } else {
     reply =
       `Привіт, <b>${profile.display_name}</b>! Бот прив’язаний до твого особистого <b>DeutschSprint</b>.\n\n` +
-      `Я надсилатиму м’які нагадування для «Сендвіча сну» (вечір — діалог, ранок — FSRS вголос).\n` +
-      `Команди: /today, /status`;
+      `Я надсилатиму м’які нагадування для «Сендвіча сну» (їх можна налаштувати або вимкнути у «Студії» чи командою /reminders).\n` +
+      `Команди: /today, /status, /reminders`;
   }
 
   await sendTelegramMessage(
@@ -341,60 +384,120 @@ telegramRoutes.post("/webhook/telegram", async (c) => {
 
 export async function handleScheduledReminder(
   env: AppEnv,
-  cron: string
+  _cron: string,
+  now: Date = new Date()
 ): Promise<void> {
   if (!env.TELEGRAM_BOT_TOKEN) return;
 
   await ensureSeeded(env.DB);
   const { results: profiles } = await env.DB.prepare(
-    "SELECT id, session_mode, telegram_chat_id FROM user_profile WHERE telegram_chat_id IS NOT NULL"
-  ).all<Pick<UserProfile, "id" | "session_mode" | "telegram_chat_id">>();
+    `SELECT id, session_mode, telegram_chat_id, reminders_json, reminder_state_json
+     FROM user_profile
+     WHERE telegram_chat_id IS NOT NULL`
+  ).all<{
+    id: string;
+    session_mode: UserProfile["session_mode"];
+    telegram_chat_id: string | null;
+    reminders_json?: string;
+    reminder_state_json?: string;
+  }>();
 
   if (profiles.length === 0) return;
 
-  const todayDate = getIsoDateUtc();
-  const isMorning = cron.includes(" 7 ") || cron.startsWith("0 7");
-  const eom = getEndOfMonthInfo();
-
   for (const profile of profiles) {
     if (!profile.telegram_chat_id) continue;
+
+    const settings = normalizeReminderSettings(profile.reminders_json);
+    const state = parseReminderState(profile.reminder_state_json);
+    if (!settings.enabled) continue;
+
     const [dueCount, session] = await Promise.all([
       getDueCardCount(env.DB, profile.id),
-      getLatestSessionForDate(env.DB, profile.id, todayDate),
+      getLatestSessionForDate(env.DB, profile.id, getIsoDateUtc(now)),
     ]);
 
-    if (isMorning) {
-      if (dueCount === 0 && session?.fsrs_done) continue;
-      await sendTelegramMessage(
-        env.TELEGRAM_BOT_TOKEN,
-        profile.telegram_chat_id,
-        `Добрий ранок! Час для ранкової частини «Сендвіча сну» (10 хв).\n` +
-          `До повторення вголос: <b>${dueCount}</b> карток FSRS.`,
-        env.APP_PUBLIC_URL
-      );
-    } else {
-      let monthlyNudge = "";
-      if (eom.daysLeftInMonth <= 1) {
-        const mr = await env.DB.prepare(
-          "SELECT status FROM monthly_reviews WHERE user_id = ? AND month_key = ?"
-        )
-          .bind(profile.id, eom.currentMonthKey)
-          .first<{ status: string }>();
-        if (mr?.status !== "completed") {
-          monthlyNudge =
-            `\n\n📅 Кінець місяця! Можеш замінити сьогоднішню сесію на <b>15-хвилинний місячний чекпоінт</b> у розділі «Радар → Місячний підсумок».`;
-        }
-      }
+    const probe = evaluateUserReminders({
+      settings,
+      state,
+      now,
+      dueCount,
+      fsrsDoneToday: Boolean(session?.fsrs_done),
+      dialogueDoneToday: Boolean(session?.dialogue_done),
+      monthlyCompleted: false,
+    });
 
-      if (session?.dialogue_done && !monthlyNudge) continue;
-      await sendTelegramMessage(
+    if (!probe.sendMorning && !probe.sendEvening && !probe.sendMonthly) {
+      continue;
+    }
+
+    let monthlyCompleted = false;
+    if (probe.sendMonthly) {
+      const mr = await env.DB.prepare(
+        "SELECT status FROM monthly_reviews WHERE user_id = ? AND month_key = ?"
+      )
+        .bind(profile.id, probe.localMonth)
+        .first<{ status: string }>();
+      monthlyCompleted = mr?.status === "completed";
+    }
+
+    const decision = evaluateUserReminders({
+      settings,
+      state,
+      now,
+      dueCount,
+      fsrsDoneToday: Boolean(session?.fsrs_done),
+      dialogueDoneToday: Boolean(session?.dialogue_done),
+      monthlyCompleted,
+    });
+
+    const nextState = { ...state };
+    let stateChanged = false;
+
+    if (decision.sendMorning) {
+      const sent = await sendTelegramMessage(
         env.TELEGRAM_BOT_TOKEN,
         profile.telegram_chat_id,
-        `Вечірня сесія (${profile.session_mode === "30" ? "30" : profile.session_mode.split("+")[0]} хв): ` +
-          `живий діалог + 3 самовиправлення + Upgrade перед сном.\n` +
-          `Після сну нові чанки закріпляться вдвічі краще!${monthlyNudge}`,
+        `Добрий ранок! Час для ранкової частини «Сендвіча сну».\n` +
+          `До повторення вголос: <b>${dueCount}</b> карток.\n\n` +
+          `Налаштувати або вимкнути: /reminders`,
         env.APP_PUBLIC_URL
       );
+      if (sent) {
+        nextState.lastMorningDate = decision.localDate;
+        stateChanged = true;
+      }
+    }
+
+    if (decision.sendEvening || decision.sendMonthly) {
+      const monthlyNudge = decision.sendMonthly
+        ? `📅 Кінець місяця! Можеш пройти <b>15-хвилинний місячний чекпоінт</b> у розділі «Радар → Місячний підсумок».`
+        : "";
+      const body = decision.sendEvening
+        ? `Вечірня сесія (${profile.session_mode === "30" ? "30" : profile.session_mode.split("+")[0]} хв): ` +
+          `живий діалог + 3 самовиправлення + Upgrade перед сном.\n` +
+          `Після сну нові чанки закріпляться вдвічі краще!` +
+          (monthlyNudge ? `\n\n${monthlyNudge}` : "")
+        : monthlyNudge;
+
+      const sent = await sendTelegramMessage(
+        env.TELEGRAM_BOT_TOKEN,
+        profile.telegram_chat_id,
+        `${body}\n\nНалаштувати або вимкнути: /reminders`,
+        env.APP_PUBLIC_URL
+      );
+      if (sent) {
+        if (decision.sendEvening) nextState.lastEveningDate = decision.localDate;
+        if (decision.sendMonthly) nextState.lastMonthlyMonth = decision.localMonth;
+        stateChanged = true;
+      }
+    }
+
+    if (stateChanged) {
+      await env.DB.prepare(
+        "UPDATE user_profile SET reminder_state_json = ? WHERE id = ?"
+      )
+        .bind(JSON.stringify(nextState), profile.id)
+        .run();
     }
   }
 }

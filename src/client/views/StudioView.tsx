@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  Bell,
+  BellOff,
   Check,
   Copy,
   Download,
@@ -17,18 +19,50 @@ import { hapticNotify } from "../lib/telegram";
 import { CustomSelect } from "../components/CustomSelect";
 import { SegmentedTabs } from "../components/SegmentedTabs";
 import {
+  DEFAULT_REMINDER_SETTINGS,
   PHASE_META,
+  REMINDER_TIMEZONES,
   TTS_VOICES,
   type ContentPackSummary,
   type FamilyInvite,
   type FamilyPayload,
   type HealthPayload,
   type Phase,
+  type ReminderSettings,
   type SessionMode,
   type TargetExam,
   type TtsVoice,
   type UserProfile,
 } from "../../shared/types";
+
+const REMINDER_WEEKDAYS = [
+  { dow: 1, label: "Пн" },
+  { dow: 2, label: "Вт" },
+  { dow: 3, label: "Ср" },
+  { dow: 4, label: "Чт" },
+  { dow: 5, label: "Пт" },
+  { dow: 6, label: "Сб" },
+  { dow: 7, label: "Нд" },
+] as const;
+
+const REMINDER_TIME_OPTIONS = (() => {
+  const opts: Array<{ value: string; label: string }> = [];
+  for (let h = 5; h <= 23; h++) {
+    for (const m of ["00", "30"]) {
+      const value = `${String(h).padStart(2, "0")}:${m}`;
+      opts.push({ value, label: value });
+    }
+  }
+  return opts;
+})();
+
+const MONTHLY_DAYS_OPTIONS = [
+  { value: "1", label: "За 1 день до кінця" },
+  { value: "2", label: "За 2 дні до кінця" },
+  { value: "3", label: "За 3 дні до кінця" },
+  { value: "4", label: "За 4 дні до кінця" },
+  { value: "5", label: "За 5 днів до кінця" },
+];
 
 interface StudioViewProps {
   profile: UserProfile;
@@ -60,6 +94,47 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
   );
   const [savingSettings, setSavingSettings] = useState(false);
   const [savedOk, setSavedOk] = useState(false);
+
+  // Per-user customizable Telegram reminders (all enabled by default)
+  const [reminders, setReminders] = useState<ReminderSettings>(
+    () => profile.reminders ?? DEFAULT_REMINDER_SETTINGS
+  );
+  const [savingReminders, setSavingReminders] = useState(false);
+  const [remindersSavedOk, setRemindersSavedOk] = useState(false);
+
+  const toggleReminderDay = (dow: number) => {
+    setReminders((prev) => {
+      const exists = prev.days_of_week.includes(dow);
+      const nextDays = exists
+        ? prev.days_of_week.filter((d) => d !== dow)
+        : [...prev.days_of_week, dow].sort((a, b) => a - b);
+      return { ...prev, days_of_week: nextDays };
+    });
+  };
+
+  const saveReminders = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingReminders(true);
+    setRemindersSavedOk(false);
+    setError(null);
+    try {
+      const res = await apiFetch<{ profile: UserProfile }>("/api/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ reminders }),
+      });
+      setReminders(res.profile.reminders);
+      onProfileSaved(res.profile);
+      setRemindersSavedOk(true);
+      hapticNotify("success");
+      setTimeout(() => setRemindersSavedOk(false), 2500);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Не вдалося зберегти нагадування."
+      );
+    } finally {
+      setSavingReminders(false);
+    }
+  };
 
   // Family & Telegram Invites (owner only)
   const [family, setFamily] = useState<FamilyPayload | null>(null);
@@ -772,6 +847,227 @@ export function StudioView({ profile, onProfileSaved }: StudioViewProps) {
               style={{ color: "var(--success-text)" }}
             >
               Збережено ✓
+            </span>
+          )}
+        </div>
+      </form>
+
+      {/* Per-User Customizable Reminders */}
+      <form onSubmit={saveReminders} className="card space-y-4 p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-1.5 text-base font-bold">
+              {reminders.enabled ? (
+                <Bell className="h-4 w-4" style={{ color: "var(--accent)" }} />
+              ) : (
+                <BellOff className="h-4 w-4" style={{ color: "var(--text-muted)" }} />
+              )}
+              Нагадування (Telegram)
+            </h2>
+            <p className="text-secondary mt-0.5 text-xs">
+              Персональні налаштування лише для твого акаунту. Усі типи нагадувань
+              необов’язкові — можеш увімкнути або вимкнути кожен окремо.
+            </p>
+          </div>
+          <span
+            className={`${
+              reminders.enabled ? "badge-success" : "badge-neutral"
+            } shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold`}
+          >
+            {reminders.enabled ? "Увімкнено" : "Вимкнено"}
+          </span>
+        </div>
+
+        {!profile.telegram_chat_id && (
+          <div className="badge-warning rounded-xl px-3 py-2 text-xs">
+            Telegram ще не підключений — налаштування збережуться і почнуть діяти,
+            щойно ти напишеш <code>/start</code> боту.
+          </div>
+        )}
+
+        <label className="card-subtle flex cursor-pointer items-center justify-between gap-3 px-3.5 py-3 text-sm">
+          <span className="font-semibold">Увімкнути нагадування</span>
+          <input
+            type="checkbox"
+            checked={reminders.enabled}
+            onChange={(e) =>
+              setReminders((prev) => ({ ...prev, enabled: e.target.checked }))
+            }
+            className="h-4 w-4 rounded accent-blue-600"
+          />
+        </label>
+
+        <div
+          className={`space-y-3 ${reminders.enabled ? "" : "opacity-55"}`}
+        >
+          {/* Morning */}
+          <div className="grid items-center gap-2.5 sm:grid-cols-[1fr_140px]">
+            <label className="flex cursor-pointer items-center gap-2.5 text-xs sm:text-sm">
+              <input
+                type="checkbox"
+                disabled={!reminders.enabled}
+                checked={reminders.morning_enabled}
+                onChange={(e) =>
+                  setReminders((prev) => ({
+                    ...prev,
+                    morning_enabled: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 rounded accent-blue-600"
+              />
+              <span className="font-medium">Ранкові (Картки вголос)</span>
+            </label>
+            <CustomSelect
+              value={reminders.morning_time}
+              options={REMINDER_TIME_OPTIONS}
+              disabled={!reminders.enabled || !reminders.morning_enabled}
+              ariaLabel="Час ранкового нагадування"
+              onChange={(val) =>
+                setReminders((prev) => ({ ...prev, morning_time: val }))
+              }
+            />
+          </div>
+
+          {/* Evening */}
+          <div className="grid items-center gap-2.5 sm:grid-cols-[1fr_140px]">
+            <label className="flex cursor-pointer items-center gap-2.5 text-xs sm:text-sm">
+              <input
+                type="checkbox"
+                disabled={!reminders.enabled}
+                checked={reminders.evening_enabled}
+                onChange={(e) =>
+                  setReminders((prev) => ({
+                    ...prev,
+                    evening_enabled: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 rounded accent-blue-600"
+              />
+              <span className="font-medium">Вечірні (Діалог + Upgrade)</span>
+            </label>
+            <CustomSelect
+              value={reminders.evening_time}
+              options={REMINDER_TIME_OPTIONS}
+              disabled={!reminders.enabled || !reminders.evening_enabled}
+              ariaLabel="Час вечірнього нагадування"
+              onChange={(val) =>
+                setReminders((prev) => ({ ...prev, evening_time: val }))
+              }
+            />
+          </div>
+
+          {/* Monthly */}
+          <div className="grid items-center gap-2.5 sm:grid-cols-[1fr_190px]">
+            <label className="flex cursor-pointer items-center gap-2.5 text-xs sm:text-sm">
+              <input
+                type="checkbox"
+                disabled={!reminders.enabled}
+                checked={reminders.monthly_enabled}
+                onChange={(e) =>
+                  setReminders((prev) => ({
+                    ...prev,
+                    monthly_enabled: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 rounded accent-blue-600"
+              />
+              <span className="font-medium">Місячний підсумок і чекпоінт</span>
+            </label>
+            <CustomSelect
+              value={String(reminders.monthly_days_before_end)}
+              options={MONTHLY_DAYS_OPTIONS}
+              disabled={!reminders.enabled || !reminders.monthly_enabled}
+              ariaLabel="Коли нагадувати про місячний підсумок"
+              onChange={(val) =>
+                setReminders((prev) => ({
+                  ...prev,
+                  monthly_days_before_end: Number(val),
+                }))
+              }
+            />
+          </div>
+
+          {/* Owner TTS quota alerts */}
+          {profile.role === "owner" && (
+            <label className="flex cursor-pointer items-center gap-2.5 text-xs sm:text-sm">
+              <input
+                type="checkbox"
+                disabled={!reminders.enabled}
+                checked={reminders.tts_alerts_enabled}
+                onChange={(e) =>
+                  setReminders((prev) => ({
+                    ...prev,
+                    tts_alerts_enabled: e.target.checked,
+                  }))
+                }
+                className="h-4 w-4 rounded accent-blue-600"
+              />
+              <span className="font-medium">
+                Алерти ліміту Google TTS (80% / 100%)
+              </span>
+            </label>
+          )}
+
+          {/* Days of week */}
+          <div className="space-y-1.5 pt-1">
+            <div className="text-secondary text-xs font-semibold">
+              Дні тижня для щоденних нагадувань:
+            </div>
+            <div className="grid grid-cols-7 gap-1.5">
+              {REMINDER_WEEKDAYS.map((day) => {
+                const active = reminders.days_of_week.includes(day.dow);
+                return (
+                  <button
+                    key={day.dow}
+                    type="button"
+                    disabled={!reminders.enabled}
+                    aria-pressed={active}
+                    onClick={() => toggleReminderDay(day.dow)}
+                    className={`${
+                      active ? "badge-accent" : "btn-secondary"
+                    } rounded-xl py-2 text-xs font-semibold transition disabled:opacity-50`}
+                  >
+                    {day.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Timezone */}
+          <div>
+            <label className="text-secondary mb-1.5 block text-xs font-semibold">
+              Часовий пояс
+            </label>
+            <CustomSelect
+              value={reminders.timezone}
+              options={REMINDER_TIMEZONES.map((t) => ({
+                value: t.value,
+                label: t.label,
+              }))}
+              disabled={!reminders.enabled}
+              ariaLabel="Часовий пояс нагадувань"
+              onChange={(val) =>
+                setReminders((prev) => ({ ...prev, timezone: val }))
+              }
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3 pt-1">
+          <button
+            type="submit"
+            disabled={savingReminders}
+            className="btn-primary px-5 py-2.5 text-sm"
+          >
+            {savingReminders ? "Зберігаю..." : "Зберегти нагадування"}
+          </button>
+          {remindersSavedOk && (
+            <span
+              className="text-xs font-semibold"
+              style={{ color: "var(--success-text)" }}
+            >
+              Нагадування збережено ✓
             </span>
           )}
         </div>

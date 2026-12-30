@@ -16,6 +16,10 @@ import {
   getLatestSessionForDate,
   getUserProfile,
 } from "../lib/db-helpers";
+import {
+  normalizeReminderSettings,
+  ReminderSettingsSchema,
+} from "../lib/reminders";
 
 export const todayRoutes = new Hono<{
   Bindings: AppEnv;
@@ -127,6 +131,7 @@ const ProfilePatchSchema = z.object({
   interests: z.array(z.string().min(1).max(60)).min(1).max(8).optional(),
   weekly_goal: z.number().int().min(3).max(7).optional(),
   tts_voice: z.enum(ALL_TTS_VOICE_IDS).optional(),
+  reminders: ReminderSettingsSchema.partial().optional(),
 });
 
 todayRoutes.patch("/profile", async (c) => {
@@ -158,13 +163,18 @@ todayRoutes.patch("/profile", async (c) => {
     interests_json: JSON.stringify(parsed.data.interests ?? current.interests),
     weekly_goal: parsed.data.weekly_goal ?? current.weekly_goal,
     tts_voice: parsed.data.tts_voice ?? current.tts_voice,
+    reminders_json: JSON.stringify(
+      parsed.data.reminders
+        ? normalizeReminderSettings(parsed.data.reminders, current.reminders)
+        : current.reminders
+    ),
     updated_at: new Date().toISOString(),
   };
 
   await c.env.DB.prepare(
     `UPDATE user_profile
      SET display_name = ?, phase = ?, target_exam = ?, session_mode = ?, speech_rate = ?, show_hints = ?,
-         interests_json = ?, weekly_goal = ?, tts_voice = ?, updated_at = ?
+         interests_json = ?, weekly_goal = ?, tts_voice = ?, reminders_json = ?, updated_at = ?
      WHERE id = ?`
   )
     .bind(
@@ -177,6 +187,7 @@ todayRoutes.patch("/profile", async (c) => {
       next.interests_json,
       next.weekly_goal,
       next.tts_voice,
+      next.reminders_json,
       next.updated_at,
       userId
     )

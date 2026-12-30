@@ -13,6 +13,40 @@ export const ALL_TTS_VOICE_IDS = [
 export type TtsVoice = (typeof ALL_TTS_VOICE_IDS)[number];
 export type DachAccent = "de-DE";
 
+export interface ReminderSettings {
+  enabled: boolean;
+  morning_enabled: boolean;
+  morning_time: string; // "HH:MM" (00 or 30 mins)
+  evening_enabled: boolean;
+  evening_time: string; // "HH:MM" (00 or 30 mins)
+  monthly_enabled: boolean;
+  monthly_days_before_end: number; // 1..5
+  tts_alerts_enabled: boolean; // owner-only Google TTS 80%/100% alerts
+  days_of_week: number[]; // ISO 1=Mon..7=Sun
+  timezone: string; // IANA timezone, e.g. "Europe/Berlin"
+}
+
+export const DEFAULT_REMINDER_SETTINGS: ReminderSettings = {
+  enabled: true,
+  morning_enabled: true,
+  morning_time: "08:00",
+  evening_enabled: true,
+  evening_time: "20:00",
+  monthly_enabled: true,
+  monthly_days_before_end: 2,
+  tts_alerts_enabled: true,
+  days_of_week: [1, 2, 3, 4, 5, 6, 7],
+  timezone: "Europe/Berlin",
+};
+
+export const REMINDER_TIMEZONES = [
+  { value: "Europe/Berlin", label: "Берлін (CET/CEST)" },
+  { value: "Europe/Kyiv", label: "Київ (EET/EEST)" },
+  { value: "Europe/Warsaw", label: "Варшава (CET/CEST)" },
+  { value: "Europe/London", label: "Лондон (GMT/BST)" },
+  { value: "UTC", label: "UTC" },
+] as const;
+
 export interface UserProfile {
   id: string;
   role: "owner" | "member";
@@ -27,6 +61,7 @@ export interface UserProfile {
   weekly_goal: number;
   telegram_chat_id: string | null;
   tts_voice: TtsVoice;
+  reminders: ReminderSettings;
   updated_at: string;
 }
 

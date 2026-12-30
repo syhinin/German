@@ -4,6 +4,7 @@ import type { TtsUsagePayload } from "../../shared/types";
 import { sha256Hex } from "../middleware/auth";
 import { stripJsonFences } from "./bridge-schema";
 import { sanitizeTextForTts } from "../../shared/tts-sanitize";
+import { normalizeReminderSettings } from "./reminders";
 import {
   buildTtsCacheKey,
   callGoogleChirp3Api,
@@ -387,9 +388,12 @@ async function notifyOwnerTtsAlert(env: AppEnv, text: string): Promise<void> {
   if (!env.TELEGRAM_BOT_TOKEN) return;
   try {
     const owner = await env.DB.prepare(
-      "SELECT telegram_chat_id FROM user_profile WHERE id = 'owner'"
-    ).first<{ telegram_chat_id: string | null }>();
+      "SELECT telegram_chat_id, reminders_json FROM user_profile WHERE id = 'owner'"
+    ).first<{ telegram_chat_id: string | null; reminders_json?: string }>();
     if (!owner?.telegram_chat_id) return;
+
+    const reminders = normalizeReminderSettings(owner.reminders_json);
+    if (!reminders.enabled || !reminders.tts_alerts_enabled) return;
 
     await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
       method: "POST",

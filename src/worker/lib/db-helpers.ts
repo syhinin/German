@@ -13,6 +13,7 @@ import type {
   UpgradeItem,
   UserProfile,
 } from "../../shared/types";
+import { normalizeReminderSettings } from "./reminders";
 
 interface RawProfileRow {
   id: string;
@@ -28,6 +29,7 @@ interface RawProfileRow {
   weekly_goal: number;
   telegram_chat_id: string | null;
   tts_voice: string;
+  reminders_json?: string;
   updated_at: string;
 }
 
@@ -95,6 +97,7 @@ export function mapProfile(row: RawProfileRow): UserProfile {
     weekly_goal: row.weekly_goal,
     telegram_chat_id: row.telegram_chat_id,
     tts_voice: row.tts_voice as TtsVoice,
+    reminders: normalizeReminderSettings(row.reminders_json),
     updated_at: row.updated_at,
   };
 }
