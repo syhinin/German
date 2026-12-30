@@ -4,6 +4,19 @@
 $ErrorActionPreference = "Stop"
 $AppPublicUrl = "https://deutsch-sprint.hnypjgdb8b.workers.dev"
 
+function Set-WranglerSecret {
+    param([string]$Name, [string]$Value)
+    $env:_DS_SECRET_NAME = $Name
+    $env:_DS_SECRET_VAL = $Value
+    try {
+        node -e "const { spawnSync } = require('child_process'); const r = spawnSync('npx.cmd', ['wrangler', 'secret', 'put', process.env._DS_SECRET_NAME], { input: process.env._DS_SECRET_VAL, stdio: ['pipe', 'inherit', 'inherit'], shell: true }); process.exit(r.status || 0);"
+        if ($LASTEXITCODE -ne 0) { throw "Не вдалося зберегти $Name" }
+    } finally {
+        Remove-Item Env:_DS_SECRET_NAME -ErrorAction SilentlyContinue
+        Remove-Item Env:_DS_SECRET_VAL -ErrorAction SilentlyContinue
+    }
+}
+
 Write-Host "=== DeutschSprint: налаштування Telegram Bot + Mini App ===" -ForegroundColor Cyan
 Write-Host "1. Створи бота через @BotFather (/newbot) та скопіюй токен."
 Write-Host "2. Дізнайся свій числовий Telegram User ID (наприклад, через @userinfobot)."
@@ -32,19 +45,12 @@ $bytes = New-Object byte[] 16
 $webhookSecret = ([System.BitConverter]::ToString($bytes) -replace '-', '').ToLower()
 
 Write-Host ""
-Write-Host "Зберігаю секрети у Cloudflare Workers..." -ForegroundColor Yellow
+Write-Host "Зберігаю секрети у Cloudflare Workers (без зайвого переносу рядка)..." -ForegroundColor Yellow
 
-$botToken | npx wrangler secret put TELEGRAM_BOT_TOKEN
-if ($LASTEXITCODE -ne 0) { throw "Не вдалося зберегти TELEGRAM_BOT_TOKEN" }
-
-$allowedUserId | npx wrangler secret put ALLOWED_TELEGRAM_USER_ID
-if ($LASTEXITCODE -ne 0) { throw "Не вдалося зберегти ALLOWED_TELEGRAM_USER_ID" }
-
-$webhookSecret | npx wrangler secret put TELEGRAM_WEBHOOK_SECRET
-if ($LASTEXITCODE -ne 0) { throw "Не вдалося зберегти TELEGRAM_WEBHOOK_SECRET" }
-
-$AppPublicUrl | npx wrangler secret put APP_PUBLIC_URL
-if ($LASTEXITCODE -ne 0) { throw "Не вдалося зберегти APP_PUBLIC_URL" }
+Set-WranglerSecret -Name "TELEGRAM_BOT_TOKEN" -Value $botToken
+Set-WranglerSecret -Name "ALLOWED_TELEGRAM_USER_ID" -Value $allowedUserId
+Set-WranglerSecret -Name "TELEGRAM_WEBHOOK_SECRET" -Value $webhookSecret
+Set-WranglerSecret -Name "APP_PUBLIC_URL" -Value $AppPublicUrl
 
 Write-Host "Реєструю webhook у Telegram..." -ForegroundColor Yellow
 $webhookUrl = "$AppPublicUrl/webhook/telegram"
