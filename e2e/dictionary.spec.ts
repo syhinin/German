@@ -30,17 +30,20 @@ test.describe("Instant Tap-to-Translate Dictionary & Separable Verbs E2E", () =>
       await route.continue();
     });
 
-    await page.goto("/");
-
-    // Wait for preloaded lexicon request to finish cleanly
+    // Wait for preloaded lexicon request to finish AND hydrate into memory/localStorage
     const lexPromise = page.waitForResponse(
       (res) => res.url().includes("/api/dictionary/lexicon") && res.status() === 200
     );
+    await page.goto("/");
+    await lexPromise.catch(() => null);
+    await page.waitForFunction(() =>
+      Boolean(localStorage.getItem("deutsch_sprint_lexicon_cache"))
+    );
+
     await expect(page.locator("header").getByText("Telegram", { exact: true })).toHaveCount(0);
 
     // Go to Listening (Shadowing transcript has built-in clip: "Kurze Pause im Büro")
     await page.locator("nav").getByRole("button", { name: "Слухання" }).click();
-    await lexPromise.catch(() => null);
 
     // 1) Simple word "Kaffee": instant translation WITHOUT grammar clutter
     const kaffeeBtn = page.locator('button[data-lookup-word="Kaffee"]').first();
@@ -111,6 +114,75 @@ test.describe("Instant Tap-to-Translate Dictionary & Separable Verbs E2E", () =>
     const afterCount = await lesenBox.locator("button[data-lookup-word]").count();
     expect(afterCount).toBeGreaterThan(0);
 
+    expect(errors).toEqual([]);
+  });
+
+  test("live dialogue sc-p0-d1 translates Montagmorgen and separable verb instantly (0 lookup requests) and toggles sentence translation", async ({
+    page,
+  }) => {
+    const errors = trackRuntimeErrors(page);
+    let lookupCalls = 0;
+
+    await page.addInitScript(() =>
+      localStorage.setItem("deutsch_sprint_tutorial_done_owner", "1")
+    );
+
+    await page.route("**/api/dictionary/lookup", async (route) => {
+      lookupCalls++;
+      await route.continue();
+    });
+
+    // Wait for lexicon preload AND hydration into memory/localStorage
+    const lexPromise = page.waitForResponse(
+      (res) => res.url().includes("/api/dictionary/lexicon") && res.status() === 200
+    );
+    await page.goto("/");
+    await lexPromise.catch(() => null);
+    await page.waitForFunction(() =>
+      Boolean(localStorage.getItem("deutsch_sprint_lexicon_cache"))
+    );
+
+    // Choose sc-p0-d1 ("Понеділок — Кава-брейк і плани на тиждень") via CustomSelect
+    const pickerBtn = page.getByRole("button", { name: "Вибір сценарію" });
+    await expect(pickerBtn).toBeVisible();
+    await pickerBtn.click();
+    await page.getByRole("option", { name: /Понеділок/ }).click();
+
+    // Start / open live AI dialogue
+    const startBtn = page
+      .getByRole("button", {
+        name: /Продовжити діалог|Почати вечірній блок|Почати сесію/,
+      })
+      .first();
+    await startBtn.click();
+
+    await expect(page.locator('button[data-lookup-word="Montagmorgen"]').first()).toBeVisible();
+
+    // 1) Tap Montagmorgen -> instant 0ms translation, 0 network lookup calls
+    await page.locator('button[data-lookup-word="Montagmorgen"]').first().click();
+    const dialog = page.getByRole("dialog", { name: "Переклад слова" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("der Montagmorgen", { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/понеділок зранку/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Закрити переклад" }).click();
+    await expect(dialog).toBeHidden();
+
+    // 2) Tap "an" in "womit fangen wir an?" -> anfangen, fangen … an, Граматика:
+    await page.locator('button[data-lookup-word="an"]').first().click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("anfangen", { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/fangen … an/)).toBeVisible();
+    await expect(dialog.getByText("Граматика:")).toBeVisible();
+    await dialog.getByRole("button", { name: "Закрити переклад" }).click();
+    await expect(dialog).toBeHidden();
+
+    // 3) Toggle "Переклад" button inside AI bubble
+    const translateToggle = page.getByRole("button", { name: "Переклад" }).first();
+    await expect(translateToggle).toBeVisible();
+    await translateToggle.click();
+    await expect(page.getByText(/Привіт! Радий, що ти тут\./)).toBeVisible();
+
+    expect(lookupCalls).toBe(0);
     expect(errors).toEqual([]);
   });
 });

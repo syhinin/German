@@ -163,6 +163,17 @@ export interface Scenario {
   created_at: string;
 }
 
+export interface InlineGlossItem {
+  word: string;
+  lemma_de: string;
+  article_or_pattern: string;
+  translation_uk: string;
+  chunk_de?: string | null;
+  chunk_translation_uk?: string | null;
+  grammar_note_uk?: string | null;
+  register?: "standard" | "umgangssprache" | "bildungssprache";
+}
+
 export interface TranscriptTurn {
   id: string;
   role: "user" | "assistant";
@@ -172,6 +183,8 @@ export interface TranscriptTurn {
   hints?: string[];
   targetConnectorUsed?: boolean;
   matchedConnectors?: string[];
+  translationUk?: string | null;
+  gloss?: InlineGlossItem[];
 }
 
 export interface SelfRepairItem {
@@ -760,6 +773,7 @@ export interface LexiconEntry {
 }
 
 export interface LexiconPayload {
+  version: string;
   entries: Record<string, LexiconEntry>;
   deckPhrases: string[];
   savedTodayCount: number;

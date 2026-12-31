@@ -14,6 +14,8 @@ import {
   detectSeparableVerbInSentence,
   lookupInLexiconMap,
 } from "../../shared/german-separable";
+import { decomposeGermanCompound } from "../../shared/german-compounds";
+import { LEXICON_VERSION } from "../lib/lexicon-seed";
 import { getIsoDateUtc, getUserProfile } from "../lib/db-helpers";
 import { AiServiceError, runLlmJson } from "../lib/ai";
 import {
@@ -261,6 +263,7 @@ dictionaryRoutes.get("/dictionary/lexicon", async (c) => {
   }
 
   const payload: LexiconPayload = {
+    version: LEXICON_VERSION,
     entries,
     deckPhrases: cardRows.map((r) => r.p),
     savedTodayCount: todayRow?.cnt ?? 0,
@@ -362,6 +365,24 @@ dictionaryRoutes.post("/dictionary/prefetch", async (c) => {
       continue;
     }
 
+    const compoundHit = decomposeGermanCompound(pair.word, lexiconMap);
+    if (compoundHit) {
+      entries[mapKey] = {
+        word: pair.word,
+        sentence: pair.sentence,
+        lemma_de: compoundHit.lemma_de,
+        article_or_pattern: compoundHit.article_or_pattern,
+        translation_uk: compoundHit.translation_uk,
+        chunk_de: compoundHit.chunk_de,
+        chunk_translation_uk: compoundHit.chunk_translation_uk,
+        grammar_note_uk: compoundHit.grammar_note_uk,
+        split_parts: null,
+        register: compoundHit.register,
+        cached: true,
+      };
+      continue;
+    }
+
     const cacheKey = await buildLookupCacheKey(pair.word, pair.sentence);
     candidateKeys.push({
       mapKey,
@@ -412,8 +433,8 @@ dictionaryRoutes.post("/dictionary/prefetch", async (c) => {
     }
   }
 
-  // Single batched AI call for up to 15 unseen words
-  const toTranslate = unresolved.slice(0, 15);
+  // Single batched fast 8B AI call for up to 12 unseen words
+  const toTranslate = unresolved.slice(0, 12);
   if (toTranslate.length > 0 && c.env.AI) {
     try {
       const profile = await getUserProfile(db, userId);
@@ -434,7 +455,7 @@ dictionaryRoutes.post("/dictionary/prefetch", async (c) => {
           },
         ],
         BatchLookupAiSchema,
-        { maxTokens: 1400, temperature: 0.2 }
+        { maxTokens: 1100, temperature: 0.2, fast: true }
       );
 
       const byNorm = new Map<string, (typeof data.items)[number]>();
@@ -598,7 +619,7 @@ dictionaryRoutes.post("/dictionary/lookup", async (c) => {
     return c.json(result);
   }
 
-  // Step 5: Fallback to Workers AI for rare/unseen contextual words and cache globally in D1
+  // Step 5: Fallback to fast 8B Workers AI for rare/unseen contextual words and cache globally in D1
   const profile = await getUserProfile(db, userId);
   try {
     const { data } = await runLlmJson(
@@ -615,7 +636,7 @@ dictionaryRoutes.post("/dictionary/lookup", async (c) => {
         },
       ],
       LookupAiSchema,
-      { maxTokens: 350, temperature: 0.2 }
+      { maxTokens: 350, temperature: 0.2, fast: true }
     );
 
     const cleanChunk =
@@ -652,6 +673,25 @@ dictionaryRoutes.post("/dictionary/lookup", async (c) => {
     };
     return c.json(result);
   } catch (err) {
+    // Graceful fallback: if AI fails/unbound, return deterministic German compound decomposition if matched
+    const compoundFallback = decomposeGermanCompound(word, lexiconMap);
+    if (compoundFallback) {
+      const result: WordLookupResult = {
+        word,
+        sentence,
+        lemma_de: compoundFallback.lemma_de,
+        article_or_pattern: compoundFallback.article_or_pattern,
+        translation_uk: compoundFallback.translation_uk,
+        chunk_de: compoundFallback.chunk_de,
+        chunk_translation_uk: compoundFallback.chunk_translation_uk,
+        grammar_note_uk: compoundFallback.grammar_note_uk,
+        split_parts: null,
+        register: compoundFallback.register,
+        cached: true,
+        ...(await getUserDeckMeta(db, userId, compoundFallback.lemma_de, null)),
+      };
+      return c.json(result);
+    }
     if (err instanceof AiServiceError) {
       return c.json({ error: err.message }, err.status as 502 | 503);
     }

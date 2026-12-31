@@ -26,12 +26,16 @@ import {
   detectSeparableVerbInSentence,
   lookupInLexiconMap,
 } from "../../shared/german-separable";
+import { decomposeGermanCompound } from "../../shared/german-compounds";
 import type {
+  InlineGlossItem,
   LexiconEntry,
   LexiconPayload,
   UserProfile,
   WordLookupResult,
 } from "../../shared/types";
+
+const LEXICON_CACHE_STORAGE_KEY = "deutsch_sprint_lexicon_cache";
 
 interface WordLookupProviderProps {
   profile: UserProfile | null;
@@ -99,12 +103,18 @@ export function WordLookupProvider({
   const [savedLabel, setSavedLabel] = useState<string | null>(null);
 
   const lexiconMapRef = useRef<Map<string, LexiconEntry>>(new Map());
+  const lexiconVersionRef = useRef<string | null>(null);
   const lexiconLoadedRef = useRef(false);
   const deckPhrasesRef = useRef<Set<string>>(new Set());
   const savedTodayRef = useRef(0);
   const contextCacheRef = useRef<Map<string, CachedLookupEntry>>(new Map());
   const prefetchedTextsRef = useRef<Set<string>>(new Set());
   const pendingPrefetchQueueRef = useRef<string[]>([]);
+  const inFlightPrefetchRef = useRef<Map<string, Promise<void>>>(new Map());
+  const inFlightLookupRef = useRef<Map<string, Promise<WordLookupResult>>>(
+    new Map()
+  );
+  const activeCtxKeyRef = useRef<string | null>(null);
 
   const isInDeck = useCallback((lemmaDe: string, chunkDe: string | null) => {
     const deck = deckPhrasesRef.current;
@@ -112,6 +122,30 @@ export function WordLookupProvider({
     if (chunkDe && deck.has(chunkDe.toLowerCase())) return true;
     return false;
   }, []);
+
+  const fetchLookupDeduplicated = useCallback(
+    (ctxKey: string, word: string, sentence: string): Promise<WordLookupResult> => {
+      const existing = inFlightLookupRef.current.get(ctxKey);
+      if (existing) return existing;
+
+      const promise = apiFetch<WordLookupResult>("/api/dictionary/lookup", {
+        method: "POST",
+        body: JSON.stringify({ word, sentence }),
+      })
+        .then((res) => {
+          contextCacheRef.current.set(ctxKey, res);
+          savedTodayRef.current = res.saved_today_count;
+          return res;
+        })
+        .finally(() => {
+          inFlightLookupRef.current.delete(ctxKey);
+        });
+
+      inFlightLookupRef.current.set(ctxKey, promise);
+      return promise;
+    },
+    []
+  );
 
   const flushPrefetchText = useCallback((rawText: string) => {
     const text = rawText.trim();
@@ -126,6 +160,7 @@ export function WordLookupProvider({
       if (contextCacheRef.current.has(ctxKey)) return false;
       if (detectSeparableVerbInSentence(tok.text, tok.sentence)) return false;
       if (lookupInLexiconMap(wordNorm, lexiconMapRef.current)) return false;
+      if (decomposeGermanCompound(tok.text, lexiconMapRef.current)) return false;
       return true;
     });
 
@@ -135,7 +170,7 @@ export function WordLookupProvider({
     }
 
     prefetchedTextsRef.current.add(text);
-    void apiFetch<{ entries: Record<string, CachedLookupEntry> }>(
+    const promise = apiFetch<{ entries: Record<string, CachedLookupEntry> }>(
       "/api/dictionary/prefetch",
       {
         method: "POST",
@@ -149,13 +184,42 @@ export function WordLookupProvider({
       })
       .catch(() => {
         // Non-blocking background prefetch
+      })
+      .finally(() => {
+        inFlightPrefetchRef.current.delete(text);
       });
+
+    inFlightPrefetchRef.current.set(text, promise);
   }, []);
 
   // Preload core D1 German-Ukrainian lexicon once per signed-in user
+  // (hydrates synchronously from versioned localStorage cache first for 0ms cold starts)
   useEffect(() => {
     const profileId = profile?.id;
     if (!profileId) return;
+
+    // 1) Instant hydration from versioned localStorage dictionary cache (no per-user data stored)
+    if (lexiconMapRef.current.size === 0) {
+      try {
+        const raw = localStorage.getItem(LEXICON_CACHE_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            version?: string;
+            entries?: Record<string, LexiconEntry>;
+          };
+          if (parsed?.version && parsed.entries) {
+            const map = new Map<string, LexiconEntry>();
+            for (const [k, entry] of Object.entries(parsed.entries)) {
+              map.set(k, entry);
+            }
+            lexiconMapRef.current = map;
+            lexiconVersionRef.current = parsed.version;
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
 
     let cancelled = false;
     lexiconLoadedRef.current = false;
@@ -169,11 +233,26 @@ export function WordLookupProvider({
           map.set(k, entry);
         }
         lexiconMapRef.current = map;
+        lexiconVersionRef.current = payload.version ?? null;
         deckPhrasesRef.current = new Set(
           (payload.deckPhrases ?? []).map((p) => p.toLowerCase())
         );
         savedTodayRef.current = payload.savedTodayCount ?? 0;
         lexiconLoadedRef.current = true;
+
+        if (payload.version && payload.entries) {
+          try {
+            localStorage.setItem(
+              LEXICON_CACHE_STORAGE_KEY,
+              JSON.stringify({
+                version: payload.version,
+                entries: payload.entries,
+              })
+            );
+          } catch {
+            // ignore quota errors
+          }
+        }
 
         const queued = pendingPrefetchQueueRef.current.splice(0);
         for (const t of queued) {
@@ -189,6 +268,46 @@ export function WordLookupProvider({
       cancelled = true;
     };
   }, [profile?.id, flushPrefetchText]);
+
+  const registerGloss = useCallback(
+    (rawText: string, gloss?: InlineGlossItem[]) => {
+      const text = rawText.trim();
+      if (!text || !gloss || gloss.length === 0) return;
+
+      const tokens = tokenizeGermanText(text);
+      const sentenceByNorm = new Map<string, string>();
+      for (const tok of tokens) {
+        if (!tok.isWord) continue;
+        const norm = normalizeLookupWord(tok.text);
+        if (norm && !sentenceByNorm.has(norm)) {
+          sentenceByNorm.set(norm, tok.sentence);
+        }
+      }
+
+      for (const item of gloss) {
+        const wordNorm = normalizeLookupWord(item.word);
+        if (!wordNorm || wordNorm.length < 2) continue;
+        const sentence = sentenceByNorm.get(wordNorm) ?? text;
+        const ctxKey = `${wordNorm}||${normSentenceKey(sentence)}`;
+        contextCacheRef.current.set(ctxKey, {
+          word: item.word,
+          sentence,
+          lemma_de: item.lemma_de,
+          article_or_pattern: item.article_or_pattern,
+          translation_uk: item.translation_uk,
+          chunk_de: item.chunk_de ?? null,
+          chunk_translation_uk: item.chunk_translation_uk ?? null,
+          grammar_note_uk: item.grammar_note_uk ?? null,
+          split_parts: null,
+          register: item.register ?? "standard",
+          cached: true,
+        });
+      }
+
+      prefetchedTextsRef.current.add(text);
+    },
+    []
+  );
 
   const prefetchText = useCallback(
     (text: string) => {
@@ -230,8 +349,9 @@ export function WordLookupProvider({
       const wordNorm = normalizeLookupWord(word);
       const ns = normSentenceKey(sentence);
       const ctxKey = `${wordNorm}||${ns}`;
+      activeCtxKeyRef.current = ctxKey;
 
-      // 1) Instant hit: prefetched / previously looked-up context cache (0ms!)
+      // 1) Instant hit: inline gloss / prefetched / previously looked-up cache (0ms!)
       const ctxHit = contextCacheRef.current.get(ctxKey);
       if (ctxHit) {
         setResult({
@@ -294,30 +414,87 @@ export function WordLookupProvider({
         return;
       }
 
-      // 4) Fallback: remote D1 lookup / Workers AI for rare unseen words
+      // 4) Optimistic 0ms German compound noun (Kompositum) hit + silent background refinement
+      const compoundHit = decomposeGermanCompound(word, lexiconMapRef.current);
+      if (compoundHit) {
+        const optimistic: WordLookupResult = {
+          word,
+          sentence,
+          lemma_de: compoundHit.lemma_de,
+          article_or_pattern: compoundHit.article_or_pattern,
+          translation_uk: compoundHit.translation_uk,
+          chunk_de: compoundHit.chunk_de,
+          chunk_translation_uk: compoundHit.chunk_translation_uk,
+          grammar_note_uk: compoundHit.grammar_note_uk,
+          split_parts: null,
+          register: compoundHit.register,
+          cached: true,
+          already_in_deck: isInDeck(compoundHit.lemma_de, null),
+          saved_today_count: savedTodayRef.current,
+        };
+        contextCacheRef.current.set(ctxKey, optimistic);
+        setResult(optimistic);
+        setLoading(false);
+        void fetchLookupDeduplicated(ctxKey, word, sentence)
+          .then((refined) => {
+            if (activeCtxKeyRef.current === ctxKey) {
+              setResult(refined);
+            }
+          })
+          .catch(() => {
+            // Keep optimistic compound translation silently
+          });
+        return;
+      }
+
+      // 5) Fallback: await any matching in-flight prefetch before issuing deduplicated lookup
       setResult(null);
       setLoading(true);
-      void apiFetch<WordLookupResult>("/api/dictionary/lookup", {
-        method: "POST",
-        body: JSON.stringify({ word, sentence }),
-      })
-        .then((res) => {
-          contextCacheRef.current.set(ctxKey, res);
-          savedTodayRef.current = res.saved_today_count;
+      const matchingPrefetch = Array.from(inFlightPrefetchRef.current.entries()).find(
+        ([text]) => text.includes(sentence) || text.includes(word)
+      )?.[1];
+
+      const run = async () => {
+        if (matchingPrefetch) {
+          await matchingPrefetch.catch(() => undefined);
+          const afterPrefetch = contextCacheRef.current.get(ctxKey);
+          if (afterPrefetch) {
+            if (activeCtxKeyRef.current === ctxKey) {
+              setResult({
+                ...afterPrefetch,
+                already_in_deck: isInDeck(
+                  afterPrefetch.lemma_de,
+                  afterPrefetch.chunk_de
+                ),
+                saved_today_count: savedTodayRef.current,
+              });
+            }
+            return;
+          }
+        }
+        const res = await fetchLookupDeduplicated(ctxKey, word, sentence);
+        if (activeCtxKeyRef.current === ctxKey) {
           setResult(res);
-        })
+        }
+      };
+
+      void run()
         .catch((err) => {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Не вдалося отримати переклад слова."
-          );
+          if (activeCtxKeyRef.current === ctxKey) {
+            setError(
+              err instanceof Error
+                ? err.message
+                : "Не вдалося отримати переклад слова."
+            );
+          }
         })
         .finally(() => {
-          setLoading(false);
+          if (activeCtxKeyRef.current === ctxKey) {
+            setLoading(false);
+          }
         });
     },
-    [isInDeck]
+    [isInDeck, fetchLookupDeduplicated]
   );
 
   const saveToCards = async (mode: "chunk" | "word") => {
@@ -371,7 +548,7 @@ export function WordLookupProvider({
   };
 
   return (
-    <WordLookupContext.Provider value={{ lookupWord, prefetchText }}>
+    <WordLookupContext.Provider value={{ lookupWord, prefetchText, registerGloss }}>
       {children}
 
       {open && (

@@ -4,13 +4,16 @@ export interface GermanToken {
   sentence: string;
 }
 
-const WORD_CHAR_RE = /[A-Za-zÄÖÜäöüß-]/;
-const VALID_WORD_RE = /[A-Za-zÄÖÜäöüß]/g;
+const WORD_CHAR_RE = /[A-Za-zÄÖÜäöüßéèêàâÉÈÊÀÂ-]/;
+const VALID_WORD_RE = /[A-Za-zÄÖÜäöüßéèêàâÉÈÊÀÂ]/g;
 
 export function normalizeLookupWord(raw: string): string {
   return raw
     .trim()
-    .replace(/^[^A-Za-zÄÖÜäöüß]+|[^A-Za-zÄÖÜäöüß]+$/g, "")
+    .replace(
+      /^[^A-Za-zÄÖÜäöüßéèêàâÉÈÊÀÂ]+|[^A-Za-zÄÖÜäöüßéèêàâÉÈÊÀÂ]+$/g,
+      ""
+    )
     .toLowerCase();
 }
 

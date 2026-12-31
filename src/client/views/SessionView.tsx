@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  Languages,
   Lightbulb,
   Loader2,
   MessageSquare,
@@ -59,6 +60,9 @@ export function SessionView({
   const [error, setError] = useState<string | null>(null);
   const [showHints, setShowHints] = useState(profile.show_hints);
   const [blurAiText, setBlurAiText] = useState(false);
+  const [revealedTranslations, setRevealedTranslations] = useState<
+    Record<string, boolean>
+  >({});
 
   const [repairAttempts, setRepairAttempts] = useState<Record<string, string>>({});
   const [checkingRepairId, setCheckingRepairId] = useState<string | null>(null);
@@ -375,28 +379,59 @@ export function SessionView({
                       {isUser ? (
                         turn.text
                       ) : (
-                        <InteractiveGermanText text={turn.text} disabled={blurAiText} />
+                        <InteractiveGermanText
+                          text={turn.text}
+                          gloss={turn.gloss}
+                          disabled={blurAiText}
+                        />
                       )}
                     </div>
+                    {!isUser && !blurAiText && turn.translationUk && revealedTranslations[turn.id] && (
+                      <div
+                        className="text-secondary mt-2 pt-2 text-xs leading-relaxed"
+                        style={{ borderTop: "1px dashed var(--border-subtle)" }}
+                      >
+                        {turn.translationUk}
+                      </div>
+                    )}
                     {!isUser && (
                       <div
-                        className="mt-2.5 flex items-center justify-between gap-3 pt-2"
+                        className="mt-2.5 flex flex-wrap items-center justify-between gap-3 pt-2"
                         style={{ borderTop: "1px solid var(--border-subtle)" }}
                       >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void speakGerman(turn.text, {
-                              voice: profile.tts_voice,
-                              rate: profile.speech_rate,
-                            })
-                          }
-                          className="inline-flex items-center gap-1.5 text-xs font-semibold transition hover:opacity-80"
-                          style={{ color: "var(--accent-text)" }}
-                        >
-                          <Volume2 className="h-3.5 w-3.5" />
-                          Озвучити
-                        </button>
+                        <div className="flex items-center gap-3">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void speakGerman(turn.text, {
+                                voice: profile.tts_voice,
+                                rate: profile.speech_rate,
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold transition hover:opacity-80"
+                            style={{ color: "var(--accent-text)" }}
+                          >
+                            <Volume2 className="h-3.5 w-3.5" />
+                            Озвучити
+                          </button>
+                          {!blurAiText && turn.translationUk && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setRevealedTranslations((prev) => ({
+                                  ...prev,
+                                  [turn.id]: !prev[turn.id],
+                                }))
+                              }
+                              className="text-secondary inline-flex items-center gap-1 text-xs font-medium transition hover:opacity-80"
+                            >
+                              <Languages className="h-3.5 w-3.5" />
+                              {revealedTranslations[turn.id]
+                                ? "Сховати"
+                                : "Переклад"}
+                            </button>
+                          )}
+                        </div>
                         {turn.matchedConnectors && turn.matchedConnectors.length > 0 ? (
                           <span className="badge-success rounded-md px-1.5 py-0.5 text-[10px] font-semibold">
                             {turn.matchedConnectors.join(", ")} ✓

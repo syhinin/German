@@ -66,13 +66,26 @@ DUAL-TIMING CORRECTIVE FEEDBACK RULES:
 3. If the learner makes a critical/fossilized error from the radar above OR a communication-blocking error, weave at most ONE gentle conversational recast into your German reply, AND briefly describe it in Ukrainian in "recastNoteUk" (1 short sentence). Otherwise set "recastNoteUk": null.
 4. Set "targetConnectorUsed": true if the learner naturally used any of the target connectors in their latest message.
 5. Even if the learner speaks or writes in English, Ukrainian, or broken German, ALWAYS stay in role, answer naturally in German, gently encourage them in German/recastNoteUk, and return strictly valid JSON.
+6. Provide "replyUk": a natural Ukrainian translation of your "replyDe" (for the learner's optional hidden translation toggle).
+7. Provide "gloss": 4-8 non-trivial German words/phrases from your "replyDe" (skip trivial pronouns/articles like ich/du/der/die/das/und/ist) for instant 0ms tap-to-translate:
+   - "w": exact surface word as written in replyDe
+   - "l": lemma with article if noun or infinitive if verb (for separable verbs use full infinitive!)
+   - "p": short pattern/gender (e.g. "der Termin (m)", "warten auf + Akk", "an|fangen") or ""
+   - "uk": concise Ukrainian meaning in this sentence
+   - "ch": reusable chunk from replyDe or null
+   - "chUk": Ukrainian meaning of chunk or null
+   - "g": 1 short Ukrainian grammar note ONLY when meaningful (separable verb, case governance, Nebensatz, Konjunktiv, Passiv-Ersatz, Modalpartikel); MUST be null for simple nouns/adverbs!
 
 Respond strictly with valid JSON only (no markdown fences, no commentary):
 {
   "replyDe": "string (natural German reply in role)",
+  "replyUk": "string (natural Ukrainian translation of replyDe)",
   "recastNoteUk": "string or null (max 1 short sentence in Ukrainian if you gently recast a key error)",
   "hints": ["optional short German starter phrase 1", "phrase 2"],
-  "targetConnectorUsed": true
+  "targetConnectorUsed": true,
+  "gloss": [
+    { "w": "string", "l": "string", "p": "string", "uk": "string", "ch": null, "chUk": null, "g": null }
+  ]
 }`;
 }
 

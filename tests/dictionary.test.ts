@@ -6,9 +6,12 @@ import {
   normalizeLookupWord,
   tokenizeGermanText,
 } from "../src/shared/german-tokenize";
-import { detectSeparableVerbInSentence } from "../src/shared/german-separable";
+import { detectSeparableVerbInSentence, lookupInLexiconMap } from "../src/shared/german-separable";
+import { decomposeGermanCompound } from "../src/shared/german-compounds";
+import { EXAM_LESEN_TASKS } from "../src/shared/stage3-tasks";
 import { buildLookupCacheKey } from "../src/worker/lib/dictionary";
-import { seedNewMember } from "../src/worker/lib/seed";
+import { GERMAN_LEXICON_SEED } from "../src/worker/lib/lexicon-seed";
+import { ensureSeeded, seedNewMember } from "../src/worker/lib/seed";
 
 const TEST_PIN = "test-dict-pin-5555";
 const TEST_BOT_TOKEN = "555:SYNTHETIC_BOT";
@@ -197,18 +200,111 @@ describe("German word tokenizer & separable verb detector (unit)", () => {
     expect(k1).toBe(k2);
     expect(k1).not.toBe(k3);
   });
+
+  it("decomposes German compound nouns (Komposita) deterministically", () => {
+    const lexMap = new Map(GERMAN_LEXICON_SEED.map((e) => [e.word_norm, e]));
+
+    const m1 = decomposeGermanCompound("Montagmorgen", lexMap);
+    expect(m1?.lemma_de).toBe("der Montagmorgen");
+    expect(m1?.article_or_pattern).toBe("der Montagmorgen (m)");
+    expect(m1?.grammar_note_uk).toContain("Kompositum");
+    expect(m1?.parts).toEqual(["der Montag", "der Morgen"]);
+
+    const m2 = decomposeGermanCompound("Büroküche", lexMap);
+    expect(m2?.lemma_de).toBe("die Büroküche");
+    expect(m2?.article_or_pattern).toBe("die Büroküche (f)");
+    expect(m2?.parts).toEqual(["das Büro", "die Küche"]);
+
+    const m3 = decomposeGermanCompound("Kaffeepause", lexMap);
+    expect(m3?.lemma_de).toBe("die Kaffeepause");
+    expect(m3?.article_or_pattern).toBe("die Kaffeepause (f)");
+
+    const m4 = decomposeGermanCompound("Sommerurlaub", lexMap);
+    expect(m4?.lemma_de).toBe("der Sommerurlaub");
+    expect(m4?.article_or_pattern).toBe("der Sommerurlaub (m)");
+  });
+
+  it("achieves 100% instant coverage across all built-in scenarios, listening clips, starter cards, and Lesen tasks", async () => {
+    const { db, sqlite } = createMigratedTestDb();
+    try {
+      await ensureSeeded(db);
+      const lexMap = new Map(GERMAN_LEXICON_SEED.map((e) => [e.word_norm, e]));
+      const texts: Array<{ src: string; text: string }> = [];
+
+      const scenarios = await db
+        .prepare("SELECT id, phase, situation_de, hints_json FROM scenarios")
+        .all<{ id: string; phase: number; situation_de: string; hints_json: string }>();
+      for (const sc of scenarios.results) {
+        texts.push({ src: `sc:${sc.id}:sit`, text: sc.situation_de });
+        const greeting =
+          sc.phase === 0
+            ? `Hallo! Schön, dass du da bist. ${sc.situation_de.split(".")[0]}. Wie geht es dir damit — womit fangen wir an?`
+            : `Hallo! Lass uns direkt starten: ${sc.situation_de} Was ist deine erste Einschätzung dazu?`;
+        texts.push({ src: `sc:${sc.id}:greet`, text: greeting });
+        const hints = JSON.parse(sc.hints_json) as string[];
+        for (const h of hints) texts.push({ src: `sc:${sc.id}:hint`, text: h });
+      }
+
+      const clips = await db
+        .prepare("SELECT id, transcript_clean, transcript_reduced FROM listening_clips")
+        .all<{ id: string; transcript_clean: string; transcript_reduced: string }>();
+      for (const cl of clips.results) {
+        texts.push({ src: `lc:${cl.id}:clean`, text: cl.transcript_clean });
+        texts.push({ src: `lc:${cl.id}:red`, text: cl.transcript_reduced });
+      }
+
+      const cards = await db
+        .prepare("SELECT id, context_sentence FROM fsrs_cards")
+        .all<{ id: string; context_sentence: string }>();
+      for (const c of cards.results) {
+        texts.push({ src: `card:${c.id}`, text: c.context_sentence });
+      }
+
+      for (const task of EXAM_LESEN_TASKS) {
+        texts.push({ src: `lesen:${task.id}`, text: task.textWithGaps });
+      }
+
+      const missing = new Map<string, string>();
+      for (const { src, text } of texts) {
+        for (const tok of tokenizeGermanText(text)) {
+          if (!tok.isWord) continue;
+          const norm = normalizeLookupWord(tok.text);
+          if (!norm || norm.length < 2) continue;
+          if (detectSeparableVerbInSentence(tok.text, tok.sentence)) continue;
+          if (lookupInLexiconMap(norm, lexMap)) continue;
+          if (decomposeGermanCompound(tok.text, lexMap)) continue;
+          if (!missing.has(norm)) missing.set(norm, `${tok.text} (${src})`);
+        }
+      }
+
+      if (missing.size > 0) {
+        console.log(
+          "MISSING_LEXICON_WORDS:\n" +
+            Array.from(missing.entries())
+              .sort((a, b) => a[0].localeCompare(b[0]))
+              .map(([k, v]) => `${k} => ${v}`)
+              .join("\n")
+        );
+      }
+      expect(Array.from(missing.keys())).toEqual([]);
+    } finally {
+      sqlite.close();
+    }
+  });
 });
 
 describe("Instant D1 lexicon, prefetch & dictionary API (SQLite D1)", () => {
   it("serves preloaded D1 lexicon, resolves separable verbs with 0 AI calls, and caches rare AI lookups", async () => {
     const { db, sqlite } = createMigratedTestDb();
     let aiCalls = 0;
+    const usedModels: string[] = [];
 
     try {
       const env = makeEnv(db, {
         AI: {
-          async run(_model: string, input: { messages?: Array<{ content: string }> }) {
+          async run(model: string, input: { messages?: Array<{ content: string }> }) {
             aiCalls++;
+            usedModels.push(model);
             const userMsg = input.messages?.[1]?.content ?? "";
             if (userMsg.includes("WORDS:")) {
               return {
@@ -266,17 +362,20 @@ describe("Instant D1 lexicon, prefetch & dictionary API (SQLite D1)", () => {
         "Content-Type": "application/json",
       };
 
-      // 1) Preloaded lexicon endpoint returns >= 200 entries
+      // 1) Preloaded lexicon endpoint returns version + >= 350 entries
       const lexRes = await callWorker(env, "/api/dictionary/lexicon", {
         headers: ownerHeaders,
       });
       expect(lexRes.status).toBe(200);
       const lexData = (await lexRes.json()) as {
+        version: string;
         entries: Record<string, { lemma_de: string; grammar_note_uk: string | null }>;
         deckPhrases: string[];
       };
-      expect(Object.keys(lexData.entries).length).toBeGreaterThanOrEqual(200);
+      expect(lexData.version).toMatch(/^v2-\d+$/);
+      expect(Object.keys(lexData.entries).length).toBeGreaterThanOrEqual(350);
       expect(lexData.entries.entscheidung?.lemma_de).toBe("die Entscheidung");
+      expect(lexData.entries.montagmorgen?.lemma_de).toBe("der Montagmorgen");
       expect(lexData.entries.kaffee?.grammar_note_uk).toBeNull();
       expect(lexData.deckPhrases.length).toBeGreaterThanOrEqual(8);
 
@@ -341,6 +440,7 @@ describe("Instant D1 lexicon, prefetch & dictionary API (SQLite D1)", () => {
       expect(d1.lemma_de).toBe("der Mietvertrag");
       expect(d1.grammar_note_uk).toContain("Складний іменник");
       expect(aiCalls).toBe(1);
+      expect(usedModels[0]).toBe("@cf/meta/llama-3.1-8b-instruct-fast");
 
       // Brother hits shared cache (0 extra AI calls)
       const bRes = await callWorker(env, "/api/dictionary/lookup", {
@@ -412,6 +512,78 @@ describe("Instant D1 lexicon, prefetch & dictionary API (SQLite D1)", () => {
       expect(((await save2.json()) as { alreadyExisted: boolean }).alreadyExisted).toBe(
         true
       );
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  it("piggybacks replyUk and inline gloss on live dialogue turns and caches them in D1", async () => {
+    const { db, sqlite } = createMigratedTestDb();
+    try {
+      const env = makeEnv(db, {
+        AI: {
+          async run() {
+            return {
+              response: JSON.stringify({
+                replyDe: "Wunderbar! Sollen wir die Kaffeemaschine kurz testen?",
+                replyUk: "Чудово! Протестуємо коротко кавомашину?",
+                recastNoteUk: null,
+                hints: ["Ja, gerne!"],
+                targetConnectorUsed: false,
+                gloss: [
+                  {
+                    w: "Kaffeemaschine",
+                    l: "die Kaffeemaschine",
+                    p: "die Kaffeemaschine (f)",
+                    uk: "кавомашина",
+                    ch: null,
+                    chUk: null,
+                    g: null,
+                  },
+                ],
+              }),
+            };
+          },
+        } as unknown as Ai,
+      });
+
+      const startRes = await callWorker(env, "/api/sessions", {
+        method: "POST",
+        headers: ownerHeaders,
+        body: JSON.stringify({ scenarioId: "sc-p0-d1", forceNew: true }),
+      });
+      expect(startRes.status).toBe(201);
+      const { session } = (await startRes.json()) as {
+        session: {
+          id: string;
+          transcript: Array<{ translationUk?: string | null }>;
+        };
+      };
+      expect(session.transcript[0]?.translationUk).toBeTruthy();
+
+      const turnRes = await callWorker(env, `/api/sessions/${session.id}/turn`, {
+        method: "POST",
+        headers: ownerHeaders,
+        body: JSON.stringify({ userText: "Mein Wochenende war super!" }),
+      });
+      expect(turnRes.status).toBe(200);
+      const turnData = (await turnRes.json()) as {
+        assistantTurn: {
+          translationUk?: string | null;
+          gloss?: Array<{ word: string; translation_uk: string }>;
+        };
+      };
+      expect(turnData.assistantTurn.translationUk).toBe(
+        "Чудово! Протестуємо коротко кавомашину?"
+      );
+      expect(turnData.assistantTurn.gloss?.[0]?.word).toBe("Kaffeemaschine");
+      expect(turnData.assistantTurn.gloss?.[0]?.translation_uk).toBe("кавомашина");
+
+      const cached = await db
+        .prepare("SELECT lemma_de, translation_uk FROM word_lookup_cache WHERE word_norm = 'kaffeemaschine'")
+        .first<{ lemma_de: string; translation_uk: string }>();
+      expect(cached?.lemma_de).toBe("die Kaffeemaschine");
+      expect(cached?.translation_uk).toBe("кавомашина");
     } finally {
       sqlite.close();
     }

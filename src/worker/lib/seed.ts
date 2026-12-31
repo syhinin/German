@@ -372,13 +372,16 @@ export async function ensureSeeded(db: D1Database): Promise<void> {
     // Table may not exist yet before 0003_stage3 migration runs
   }
 
-  // Instant dictionary seed: ensure core German-Ukrainian lexicon exists in D1
+  // Instant dictionary seed: ensure core German-Ukrainian lexicon exists and is up to date in D1
   try {
-    const lexCount = await db
-      .prepare("SELECT COUNT(*) as cnt FROM german_lexicon")
-      .first<{ cnt: number }>();
+    const [lexCount, sentinel] = await Promise.all([
+      db.prepare("SELECT COUNT(*) as cnt FROM german_lexicon").first<{ cnt: number }>(),
+      db
+        .prepare("SELECT word_norm FROM german_lexicon WHERE word_norm = 'montagmorgen'")
+        .first<{ word_norm: string }>(),
+    ]);
 
-    if ((lexCount?.cnt ?? 0) < GERMAN_LEXICON_SEED.length) {
+    if ((lexCount?.cnt ?? 0) < GERMAN_LEXICON_SEED.length || !sentinel) {
       await ensureLexiconSeeded(db);
     }
     seededDbs.add(db);

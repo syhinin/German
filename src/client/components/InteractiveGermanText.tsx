@@ -1,9 +1,11 @@
 import { useEffect, useMemo } from "react";
 import { tokenizeGermanText } from "../../shared/german-tokenize";
+import type { InlineGlossItem } from "../../shared/types";
 import { useWordLookup } from "../lib/word-lookup-context";
 
 interface InteractiveGermanTextProps {
   text: string;
+  gloss?: InlineGlossItem[];
   disabled?: boolean;
   className?: string;
 }
@@ -14,16 +16,20 @@ interface InteractiveGermanTextProps {
  */
 export function InteractiveGermanText({
   text,
+  gloss,
   disabled = false,
   className = "",
 }: InteractiveGermanTextProps) {
-  const { lookupWord, prefetchText } = useWordLookup();
+  const { lookupWord, prefetchText, registerGloss } = useWordLookup();
 
   useEffect(() => {
-    if (!disabled && text.trim().length > 0) {
+    if (disabled || text.trim().length === 0) return;
+    if (gloss && gloss.length > 0) {
+      registerGloss(text, gloss);
+    } else {
       prefetchText(text);
     }
-  }, [text, disabled, prefetchText]);
+  }, [text, gloss, disabled, prefetchText, registerGloss]);
 
   const tokens = useMemo(
     () => (disabled ? [] : tokenizeGermanText(text)),

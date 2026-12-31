@@ -2,10 +2,13 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv, AppVariables } from "../types";
 import type {
+  InlineGlossItem,
   SelfRepairItem,
   TranscriptTurn,
   UpgradeItem,
 } from "../../shared/types";
+import { normalizeLookupWord, tokenizeGermanText } from "../../shared/german-tokenize";
+import { buildLookupCacheKey } from "../lib/dictionary";
 import {
   getActivePatterns,
   getAllScenariosForPhase,
@@ -34,8 +37,54 @@ const StartSessionSchema = z.object({
   forceNew: z.boolean().optional().default(false),
 });
 
+const nullableGlossStr = (max: number) =>
+  z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? null : v),
+    z.string().max(max).nullable().optional()
+  );
+
+const CompactGlossItemSchema = z.object({
+  w: z.string().min(1).max(80),
+  l: z.string().min(1).max(120),
+  p: z.preprocess((v) => (typeof v === "string" ? v : ""), z.string().max(120)),
+  uk: z.string().min(1).max(200),
+  ch: nullableGlossStr(160),
+  chUk: nullableGlossStr(200),
+  g: nullableGlossStr(320),
+});
+
+function parseInlineGloss(raw: unknown): InlineGlossItem[] {
+  if (!Array.isArray(raw)) return [];
+  const items: InlineGlossItem[] = [];
+  for (const el of raw) {
+    if (items.length >= 10) break;
+    const parsed = CompactGlossItemSchema.safeParse(el);
+    if (!parsed.success) continue;
+    const d = parsed.data;
+    const cleanChunk =
+      d.ch && d.ch.trim().toLowerCase() !== d.l.trim().toLowerCase()
+        ? d.ch.trim()
+        : null;
+    items.push({
+      word: d.w.trim(),
+      lemma_de: d.l.trim(),
+      article_or_pattern: d.p.trim(),
+      translation_uk: d.uk.trim(),
+      chunk_de: cleanChunk,
+      chunk_translation_uk: cleanChunk ? d.chUk?.trim() || d.uk.trim() : null,
+      grammar_note_uk: d.g?.trim() || null,
+      register: "standard",
+    });
+  }
+  return items;
+}
+
 const TurnReplySchema = z.object({
   replyDe: z.string().min(1),
+  replyUk: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? null : v),
+    z.string().max(1500).nullable().optional()
+  ),
   recastNoteUk: z.preprocess(
     (v) => (typeof v === "string" && v.trim() === "" ? null : v),
     z.string().nullable().optional()
@@ -45,7 +94,62 @@ const TurnReplySchema = z.object({
     z.array(z.string())
   ),
   targetConnectorUsed: z.preprocess((v) => Boolean(v), z.boolean()),
+  gloss: z.preprocess(parseInlineGloss, z.array(z.custom<InlineGlossItem>())).optional().default([]),
 });
+
+async function persistGlossToCache(
+  db: D1Database,
+  replyDe: string,
+  gloss: InlineGlossItem[]
+): Promise<void> {
+  if (gloss.length === 0) return;
+  try {
+    const tokens = tokenizeGermanText(replyDe);
+    const sentenceByNorm = new Map<string, string>();
+    for (const tok of tokens) {
+      if (!tok.isWord) continue;
+      const norm = normalizeLookupWord(tok.text);
+      if (norm && !sentenceByNorm.has(norm)) {
+        sentenceByNorm.set(norm, tok.sentence);
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const statements: D1PreparedStatement[] = [];
+    for (const item of gloss) {
+      const wordNorm = normalizeLookupWord(item.word);
+      if (!wordNorm || wordNorm.length < 2) continue;
+      const sentence = sentenceByNorm.get(wordNorm) ?? replyDe;
+      const cacheKey = await buildLookupCacheKey(item.word, sentence);
+      statements.push(
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO word_lookup_cache
+             (cache_key, word_norm, lemma_de, article_or_pattern, translation_uk, chunk_de, chunk_translation_uk, grammar_note_uk, split_parts_json, register, created_at, last_used_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`
+          )
+          .bind(
+            cacheKey,
+            wordNorm,
+            item.lemma_de,
+            item.article_or_pattern,
+            item.translation_uk,
+            item.chunk_de ?? null,
+            item.chunk_translation_uk ?? null,
+            item.grammar_note_uk ?? null,
+            item.register ?? "standard",
+            nowIso,
+            nowIso
+          )
+      );
+    }
+    if (statements.length > 0) {
+      await db.batch(statements);
+    }
+  } catch {
+    // Opportunistic cache write must never break the dialogue turn
+  }
+}
 
 function normalizeRegister(val: unknown): "standard" | "umgangssprache" | "bildungssprache" {
   const s = String(val ?? "").toLowerCase();
@@ -180,6 +284,10 @@ sessionRoutes.post("/sessions", async (c) => {
             profile.phase === 0
               ? `Hallo! Schön, dass du da bist. ${scenario.situation_de.split(".")[0]}. Wie geht es dir damit — womit fangen wir an?`
               : `Hallo! Lass uns direkt starten: ${scenario.situation_de} Was ist deine erste Einschätzung dazu?`,
+          translationUk:
+            profile.phase === 0
+              ? `Привіт! Радий, що ти тут. ${scenario.situation_uk.split(".")[0]}. Як ти до цього ставишся — з чого почнемо?`
+              : `Привіт! Почнімо одразу: ${scenario.situation_uk} Яка твоя перша оцінка?`,
           timestamp: nowIso,
           hints: scenario.hints.slice(0, 3),
         },
@@ -345,7 +453,7 @@ sessionRoutes.post("/sessions/:id/turn", async (c) => {
 
   try {
     const { data, model } = await runLlmJson(c.env, messages, TurnReplySchema, {
-      maxTokens: 800,
+      maxTokens: 1200,
       temperature: 0.7,
     });
 
@@ -354,6 +462,7 @@ sessionRoutes.post("/sessions/:id/turn", async (c) => {
       scenario.target_connectors
     );
 
+    const gloss = data.gloss ?? [];
     const assistantTurn: TranscriptTurn = {
       id: crypto.randomUUID(),
       role: "assistant",
@@ -363,6 +472,8 @@ sessionRoutes.post("/sessions/:id/turn", async (c) => {
       hints: data.hints ?? [],
       targetConnectorUsed: matchedConnectors.length > 0,
       matchedConnectors,
+      translationUk: data.replyUk ?? null,
+      gloss,
     };
 
     const fullTranscript = [...nextTranscript, assistantTurn];
@@ -371,6 +482,8 @@ sessionRoutes.post("/sessions/:id/turn", async (c) => {
     )
       .bind(JSON.stringify(fullTranscript), id, userId)
       .run();
+
+    await persistGlossToCache(c.env.DB, data.replyDe, gloss);
 
     return c.json({
       userTurn,

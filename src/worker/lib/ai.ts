@@ -16,6 +16,8 @@ import {
   resolveGoogleChirpVoice,
 } from "./tts-google";
 
+// Fast 8B model for latency-sensitive contextual dictionary lookups
+const FAST_LLM = "@cf/meta/llama-3.1-8b-instruct-fast";
 // Non-thinking Llama 3.3 is primary for reliable structured JSON output without reasoning-token truncation.
 const PRIMARY_LLM = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const FALLBACK_LLM = "@cf/google/gemma-4-26b-a4b-it";
@@ -248,7 +250,7 @@ export async function runLlmJson<T>(
   env: AppEnv,
   messages: ChatMessage[],
   schema: z.ZodType<T>,
-  options?: { maxTokens?: number; temperature?: number }
+  options?: { maxTokens?: number; temperature?: number; fast?: boolean }
 ): Promise<{ data: T; model: string }> {
   if (!env.AI) {
     throw new AiServiceError("Workers AI binding не підключено.");
@@ -256,7 +258,9 @@ export async function runLlmJson<T>(
 
   const maxTokens = options?.maxTokens ?? 900;
   const temperature = options?.temperature ?? 0.6;
-  const models = [PRIMARY_LLM, FALLBACK_LLM];
+  const models = options?.fast
+    ? [FAST_LLM, PRIMARY_LLM]
+    : [PRIMARY_LLM, FALLBACK_LLM];
   let hadFormatFailure = false;
 
   for (const model of models) {
