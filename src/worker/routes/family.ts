@@ -52,6 +52,9 @@ familyRoutes.get("/family", async (c) => {
   const sevenDaysAgo = new Date(Date.now() - 7 * 86400 * 1000);
   const weekStartDate = getIsoDateUtc(sevenDaysAgo);
 
+  // Purge already-exhausted single-use invites so accepted members never duplicate in the invite list
+  await db.prepare("DELETE FROM invite_tokens WHERE uses_count >= max_uses").run();
+
   const [
     botUsername,
     { results: memberRows },
@@ -86,6 +89,7 @@ familyRoutes.get("/family", async (c) => {
       .prepare(
         `SELECT code, label, initial_phase, max_uses, uses_count, claimed_by_user_id, expires_at, created_at
          FROM invite_tokens
+         WHERE uses_count < max_uses
          ORDER BY created_at DESC
          LIMIT 30`
       )

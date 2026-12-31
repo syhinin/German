@@ -156,6 +156,11 @@ test.describe("Instant Tap-to-Translate Dictionary & Separable Verbs E2E", () =>
       .first();
     await startBtn.click();
 
+    // Verify all 3 target connector hints (weil, dass, deshalb) appear under the opening turn
+    await expect(page.getByRole("button", { name: /weil/i }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /dass/i }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /Deshalb/i }).first()).toBeVisible();
+
     await expect(page.locator('button[data-lookup-word="Montagmorgen"]').first()).toBeVisible();
 
     // 1) Tap Montagmorgen -> instant 0ms translation, 0 network lookup calls

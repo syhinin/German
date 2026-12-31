@@ -209,4 +209,126 @@ test.describe("Deep Regressions: Pause/Resume Audio & Deterministic Dialogue Flo
     expect(overflow).toBe(false);
     expect(errors).toEqual([]);
   });
+
+  test("Cards queue reloads when last review returns remainingDue > 0 and clears nav badge at 0", async ({
+    page,
+  }) => {
+    const errors = trackRuntimeErrors(page);
+    await page.addInitScript(() =>
+      localStorage.setItem("deutsch_sprint_tutorial_done_owner", "1")
+    );
+
+    const makeCard = (id: string, phrase: string, uk: string) => ({
+      id,
+      phrase_de: phrase,
+      article_or_pattern: "",
+      translation_uk: uk,
+      context_sentence: `${phrase}.`,
+      register: "standard",
+      phase: 0,
+      source_session_id: null,
+      due: new Date().toISOString(),
+      stability: 1,
+      difficulty: 5,
+      elapsed_days: 0,
+      scheduled_days: 0,
+      learning_steps: 0,
+      reps: 1,
+      lapses: 0,
+      state: 1,
+      last_review: null,
+      created_at: new Date().toISOString(),
+      previews: [
+        { rating: 1, label: "Знову", due: new Date().toISOString(), intervalText: "1 хв" },
+        { rating: 2, label: "Важко", due: new Date().toISOString(), intervalText: "10 хв" },
+        { rating: 3, label: "Добре", due: new Date().toISOString(), intervalText: "1 дн" },
+        { rating: 4, label: "Легко", due: new Date().toISOString(), intervalText: "4 дн" },
+      ],
+    });
+
+    let dueCalls = 0;
+    let reviewCalls = 0;
+    let currentDueCount = 1;
+
+    await page.route("**/api/voice/tts", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ mode: "browser_tts", text: "Test", lang: "de-DE", rate: 0.9 }),
+      });
+    });
+
+    await page.route("**/api/today", async (route) => {
+      try {
+        const response = await route.fetch();
+        const json = (await response.json()) as Record<string, unknown>;
+        json.dueCount = currentDueCount;
+        await route.fulfill({ response, json });
+      } catch {
+        // Ignore route.fetch disposal during test teardown
+      }
+    });
+
+    await page.route("**/api/fsrs/due", async (route) => {
+      dueCalls++;
+      const cards =
+        currentDueCount === 0
+          ? []
+          : [
+              makeCard(
+                `sync-${dueCalls}`,
+                dueCalls === 1 ? "Bescheid geben" : "warten auf (+ Akk)",
+                dueCalls === 1 ? "дати знати" : "чекати на"
+              ),
+            ];
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          cards,
+          stats: { totalCards: 8, dueCount: currentDueCount, reviewedToday: reviewCalls },
+        }),
+      });
+    });
+
+    await page.route("**/api/fsrs/review", async (route) => {
+      reviewCalls++;
+      // First review simulates "Знову" leaving 1 card due immediately; second clears queue to 0
+      currentDueCount = reviewCalls === 1 ? 1 : 0;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          cardId: `sync-${reviewCalls}`,
+          nextDue: new Date().toISOString(),
+          nextIntervalText: currentDueCount === 1 ? "1 хв" : "1 дн",
+          reviewedToday: reviewCalls,
+          remainingDue: currentDueCount,
+        }),
+      });
+    });
+
+    await page.goto("/");
+    const cardsNavBtn = page.locator("nav").getByRole("button", { name: /Картки/ });
+    await cardsNavBtn.click();
+
+    await expect(page.getByText("дати знати", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Показати відповідь" }).click();
+    await page.getByRole("button", { name: /Знову/ }).click();
+
+    // Must reload due card instead of showing "Усі картки на зараз виконано!" with stale badge
+    await expect(page.getByText("Усі картки на зараз виконано!")).toHaveCount(0);
+    await expect(page.getByText("чекати на", { exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Повторити (1)" })).toBeVisible();
+
+    // Second review clears remainingDue to 0 -> both tab count and nav badge disappear
+    await page.getByRole("button", { name: "Показати відповідь" }).click();
+    await page.getByRole("button", { name: /Добре/ }).click();
+
+    await expect(page.getByText("Усі картки на зараз виконано!")).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Повторити (0)" })).toBeVisible();
+    await expect(cardsNavBtn).toHaveText("Картки");
+
+    expect(errors).toEqual([]);
+  });
 });

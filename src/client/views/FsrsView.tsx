@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   Eye,
@@ -19,6 +19,8 @@ import type { FsrsCard, FsrsDueCard, UserProfile } from "../../shared/types";
 
 interface FsrsViewProps {
   profile: UserProfile;
+  externalDueCount?: number;
+  onDueCountSync?: (dueCount: number) => void;
   onStatsChanged: () => void;
 }
 
@@ -28,7 +30,12 @@ const REGISTER_LABELS: Record<string, string> = {
   bildungssprache: "Офіційний",
 };
 
-export function FsrsView({ profile, onStatsChanged }: FsrsViewProps) {
+export function FsrsView({
+  profile,
+  externalDueCount,
+  onDueCountSync,
+  onStatsChanged,
+}: FsrsViewProps) {
   const [subTab, setSubTab] = useState<"review" | "deck">("review");
   const [queue, setQueue] = useState<FsrsDueCard[]>([]);
   const [sessionTotal, setSessionTotal] = useState(0);
@@ -38,6 +45,12 @@ export function FsrsView({ profile, onStatsChanged }: FsrsViewProps) {
   const [spokenAttempt, setSpokenAttempt] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const reloadedForDueRef = useRef(false);
+  const onDueCountSyncRef = useRef(onDueCountSync);
+
+  useEffect(() => {
+    onDueCountSyncRef.current = onDueCountSync;
+  }, [onDueCountSync]);
 
   const [allCards, setAllCards] = useState<FsrsCard[]>([]);
   const [search, setSearch] = useState("");
@@ -58,6 +71,7 @@ export function FsrsView({ profile, onStatsChanged }: FsrsViewProps) {
       setQueue(res.cards);
       setSessionTotal(res.cards.length);
       setStats(res.stats);
+      onDueCountSyncRef.current?.(res.stats.dueCount);
       setRevealed(false);
       setShowHint(false);
       setSpokenAttempt("");
@@ -87,6 +101,24 @@ export function FsrsView({ profile, onStatsChanged }: FsrsViewProps) {
       void loadDeck();
     }
   }, [subTab, loadDeck]);
+
+  // Keep queue in sync with bottom-nav badge if cards become due again (e.g. "Знову" 1-min step)
+  useEffect(() => {
+    if (queue.length > 0 || (externalDueCount ?? 0) === 0) {
+      reloadedForDueRef.current = false;
+      return;
+    }
+    if (
+      !loading &&
+      subTab === "review" &&
+      queue.length === 0 &&
+      (externalDueCount ?? 0) > 0 &&
+      !reloadedForDueRef.current
+    ) {
+      reloadedForDueRef.current = true;
+      void loadDue();
+    }
+  }, [loading, subTab, queue.length, externalDueCount, loadDue]);
 
   const current = queue[0] ?? null;
   const nextCard = queue[1] ?? null;
@@ -126,9 +158,13 @@ export function FsrsView({ profile, onStatsChanged }: FsrsViewProps) {
 
   const handleRate = async (rating: 1 | 2 | 3 | 4) => {
     if (!current) return;
+    const wasLastInQueue = queue.length <= 1;
     setError(null);
     try {
-      await apiFetch("/api/fsrs/review", {
+      const res = await apiFetch<{
+        remainingDue: number;
+        reviewedToday: number;
+      }>("/api/fsrs/review", {
         method: "POST",
         body: JSON.stringify({
           cardId: current.id,
@@ -137,15 +173,20 @@ export function FsrsView({ profile, onStatsChanged }: FsrsViewProps) {
         }),
       });
       hapticNotify(rating === 1 ? "warning" : "success");
-      setQueue((prev) => prev.slice(1));
       setStats((s) => ({
         ...s,
-        dueCount: Math.max(0, s.dueCount - 1),
-        reviewedToday: s.reviewedToday + 1,
+        dueCount: res.remainingDue,
+        reviewedToday: res.reviewedToday,
       }));
+      onDueCountSyncRef.current?.(res.remainingDue);
       setRevealed(false);
       setShowHint(false);
       setSpokenAttempt("");
+      if (wasLastInQueue && res.remainingDue > 0) {
+        await loadDue();
+      } else {
+        setQueue((prev) => prev.slice(1));
+      }
       onStatsChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Помилка збереження оцінки.");
@@ -184,6 +225,7 @@ export function FsrsView({ profile, onStatsChanged }: FsrsViewProps) {
     try {
       await apiFetch(`/api/fsrs/cards/${id}`, { method: "DELETE" });
       setAllCards((prev) => prev.filter((c) => c.id !== id));
+      await loadDue();
       onStatsChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не вдалося видалити картку.");

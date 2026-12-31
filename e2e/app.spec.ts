@@ -55,26 +55,36 @@ test.describe("DeutschSprint E2E", () => {
     await expect(dialog.getByText("Наступне повторення через 1 день:")).toBeVisible();
     await dialog.getByRole("button", { name: "Далі" }).click();
 
-    // Step 5: App map
-    await dialog.getByRole("button", { name: "Картки" }).click();
+    // Step 5: App map — verify uniform badge-accent color for menu location pills
+    for (const tabName of ["Сьогодні", "Слухання", "Радар", "Студія"]) {
+      await dialog.getByRole("button", { name: tabName }).click();
+      const pill = dialog.getByText(/^(Нижнє меню|Верхнє меню)$/);
+      await expect(pill).toHaveClass(/badge-accent/);
+    }
+    await dialog.getByRole("button", { name: "Картки", exact: true }).click();
     await expect(dialog.getByText("Розумні флешкартки")).toBeVisible();
     await dialog.getByRole("button", { name: "Далі" }).click();
 
-    // Step 6: realistic estimator + finish
+    // Step 6: realistic estimator — NO "У Студію" button, finish returns to active "Сьогодні"
     await dialog.getByRole("button", { name: "4 дн" }).click();
+    await expect(dialog.getByRole("button", { name: "У Студію" })).toHaveCount(0);
     await dialog.getByRole("button", { name: "Зрозуміло — почати!" }).click();
     await expect(dialog).toBeHidden();
+    await expect(page.getByText("План дня (4 когнітивні блоки)")).toBeVisible();
 
     // Reload should NOT auto-open again
     await page.reload();
     await expect(page.getByText("План дня (4 когнітивні блоки)")).toBeVisible();
     await expect(dialog).toBeHidden();
 
-    // Replay from header button
+    // Replay from header while inside "Студія" — finishing MUST return to "Сьогодні"
+    await page.locator("header").getByRole("button", { name: "Студія" }).click();
     await page.locator("header").getByRole("button", { name: "Туторіал" }).click();
     await expect(dialog).toBeVisible();
-    await page.getByRole("button", { name: "Закрити туторіал" }).click();
+    await dialog.getByRole("button", { name: /Крок 6/ }).click();
+    await dialog.getByRole("button", { name: "Зрозуміло — почати!" }).click();
     await expect(dialog).toBeHidden();
+    await expect(page.getByText("План дня (4 когнітивні блоки)")).toBeVisible();
 
     expect(errors).toEqual([]);
   });

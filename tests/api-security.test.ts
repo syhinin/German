@@ -301,6 +301,16 @@ describe("API Integration & Security (real SQLite with all migrations)", () => {
       const brotherFamily = await callWorker(env, "/api/family", { headers: brotherHeaders });
       expect(brotherFamily.status).toBe(403);
 
+      // Owner's /api/family no longer lists the exhausted single-use invite, only the joined member
+      const ownerFamilyRes = await callWorker(env, "/api/family", { headers: ownerHeaders });
+      expect(ownerFamilyRes.status).toBe(200);
+      const ownerFamily = (await ownerFamilyRes.json()) as {
+        invites: Array<{ code: string }>;
+        members: Array<{ id: string }>;
+      };
+      expect(ownerFamily.invites.some((i) => i.code === invite.code)).toBe(false);
+      expect(ownerFamily.members.some((m) => m.id === `tg_${TEST_BROTHER_TG_ID}`)).toBe(true);
+
       // Owner creates private card; brother cannot see or delete it
       const ownerCardRes = await callWorker(env, "/api/fsrs/cards", {
         method: "POST",

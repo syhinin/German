@@ -161,6 +161,12 @@ export function App() {
     void loadToday();
   };
 
+  const handleDueCountSync = useCallback((dueCount: number) => {
+    setTodayData((prev) =>
+      prev && prev.dueCount !== dueCount ? { ...prev, dueCount } : prev
+    );
+  }, []);
+
   if (needsAuth) {
     const insideTg = isInsideTelegram();
     return (
@@ -390,6 +396,8 @@ export function App() {
       ) : route === "fsrs" ? (
         <FsrsView
           profile={todayData.profile}
+          externalDueCount={todayData.dueCount}
+          onDueCountSync={handleDueCountSync}
           onStatsChanged={() => void loadToday()}
         />
       ) : route === "radar" ? (
@@ -428,7 +436,11 @@ export function App() {
         <InteractiveTutorial
           profile={todayData.profile}
           onClose={handleCloseTutorial}
-          onOpenStudio={() => setRoute("studio")}
+          onFinish={() => {
+            handleCloseTutorial();
+            setRoute("today");
+            void loadToday();
+          }}
         />
       )}
 

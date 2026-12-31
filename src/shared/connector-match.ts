@@ -36,8 +36,20 @@ function stripUnfinishedClauses(text: string): string {
   return text.replace(/(\.{3,}|…)/g, "").trim();
 }
 
+const KONJUNKTIV_MODALS = new Set([
+  "könnte",
+  "hätte",
+  "würde",
+  "müsste",
+  "sollte",
+  "dürfte",
+]);
+
 function matchesSingleWordConnector(sentenceLower: string, connectorLower: string): boolean {
-  const re = new RegExp(`(^|[^a-zäöüß])${escapeRegExp(connectorLower)}([^a-zäöüß]|$)`, "i");
+  const tokenPattern = KONJUNKTIV_MODALS.has(connectorLower)
+    ? `${escapeRegExp(connectorLower)}(?:st|n|t)?`
+    : escapeRegExp(connectorLower);
+  const re = new RegExp(`(^|[^a-zäöüß])${tokenPattern}([^a-zäöüß]|$)`, "i");
   const match = re.exec(sentenceLower);
   if (!match) return false;
 
@@ -51,13 +63,17 @@ function matchesSingleWordConnector(sentenceLower: string, connectorLower: strin
 }
 
 function matchesMultiWordConnector(sentenceLower: string, connectorLower: string): boolean {
-  if (sentenceLower.includes(connectorLower)) return true;
+  const cleanedConnector = connectorLower.replace(/(\.{3,}|…)/g, " ").trim();
+  if (!cleanedConnector) return false;
+  if (!connectorLower.includes("...") && !connectorLower.includes("…") && sentenceLower.includes(cleanedConnector)) {
+    return true;
+  }
 
-  const words = connectorLower
+  const words = cleanedConnector
     .split(/\s+/)
     .filter((w) => w.length >= 2 && w !== "sich");
   if (words.length < 2) {
-    return matchesSingleWordConnector(sentenceLower, words[0] ?? connectorLower);
+    return matchesSingleWordConnector(sentenceLower, words[0] ?? cleanedConnector);
   }
 
   const sentenceWords = sentenceLower
@@ -84,6 +100,14 @@ function matchesMultiWordConnector(sentenceLower: string, connectorLower: string
   return matchedCount === words.length;
 }
 
+function matchAlternative(sentenceLower: string, altLower: string): boolean {
+  const norm = altLower.trim();
+  if (!norm) return false;
+  return norm.includes(" ")
+    ? matchesMultiWordConnector(sentenceLower, norm)
+    : matchesSingleWordConnector(sentenceLower, norm);
+}
+
 /**
  * Deterministically detects which scenario target connectors/structures
  * the learner genuinely used in their message (never trusting LLM hallucinations).
@@ -102,11 +126,12 @@ export function detectUsedConnectors(
   for (const connector of targetConnectors) {
     const norm = connector.trim().toLowerCase();
     if (!norm) continue;
-    const isMulti = norm.includes(" ");
+    const alternatives = norm
+      .split("/")
+      .map((a) => a.trim())
+      .filter(Boolean);
     const found = sentences.some((sentence) =>
-      isMulti
-        ? matchesMultiWordConnector(sentence, norm)
-        : matchesSingleWordConnector(sentence, norm)
+      alternatives.some((alt) => matchAlternative(sentence, alt))
     );
     if (found) {
       used.push(connector);

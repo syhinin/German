@@ -29,7 +29,7 @@ import { PHASE_META, type UserProfile } from "../../shared/types";
 interface InteractiveTutorialProps {
   profile: UserProfile;
   onClose: () => void;
-  onOpenStudio: () => void;
+  onFinish: () => void;
 }
 
 const TOTAL_STEPS = 6;
@@ -38,7 +38,7 @@ const STEP_TITLES = [
   "Для чого цей застосунок",
   "Твій щоденний цикл",
   "Практика: Самовиправлення",
-  "Практика: Upgrade + FSRS",
+  "Практика: Upgrade + Картки",
   "Карта застосунку",
   "Який очікувати результат",
 ];
@@ -70,14 +70,14 @@ const REPAIR_OPTIONS = [
 const FSRS_SIM_OPTIONS = [
   { rating: 1, label: "Знову", interval: "10 хв", note: "Побачиш ще раз сьогодні, поки не закріпиться.", cls: "badge-danger" },
   { rating: 2, label: "Важко", interval: "12 год", note: "Пригадаєш уже наступного ранку після сну.", cls: "badge-warning" },
-  { rating: 3, label: "Добре", interval: "1 день", note: "Оптимальний крок алгоритму FSRS-6 (ретенція 90%).", cls: "badge-success" },
+  { rating: 3, label: "Добре", interval: "1 день", note: "Оптимальний крок інтервального повторення (ретенція 90%).", cls: "badge-success" },
   { rating: 4, label: "Легко", interval: "4 дні", note: "Не витрачаєш зайві хвилини на те, що вже знаєш.", cls: "badge-accent" },
 ] as const;
 
 export function InteractiveTutorial({
   profile,
   onClose,
-  onOpenStudio,
+  onFinish,
 }: InteractiveTutorialProps) {
   const [step, setStep] = useState(0);
 
@@ -255,7 +255,7 @@ export function InteractiveTutorial({
                     style={{ color: "var(--text-primary)" }}
                   >
                     Чистої <strong>індивідуальної</strong> розмовної практики з
-                    ролевими підказками, самовиправленням і FSRS.
+                    ролевими підказками, самовиправленням і розумними картками.
                   </p>
                 </div>
               </div>
@@ -297,7 +297,7 @@ export function InteractiveTutorial({
                   <p className="text-secondary text-xs leading-relaxed">
                     <strong>«Сендвіч сну» (рекомендовано):</strong> ввечері 20
                     хв діалогу й Upgrade → <strong>нічний сон</strong> → зранку
-                    10 хв FSRS вголос. Дослідження показують{" "}
+                    10 хв повторення карток вголос. Дослідження показують{" "}
                     <strong>удвічі менше повторень</strong> для закріплення і в{" "}
                     <strong>2.6× кращу пам’ять</strong> через 6 місяців.
                   </p>
@@ -490,7 +490,7 @@ export function InteractiveTutorial({
               <div>
                 <span className="badge-success inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold">
                   <Sparkles className="h-3.5 w-3.5" />
-                  Upgrade Engine + FSRS-6
+                  Upgrade Engine + Картки
                 </span>
                 <h2 className="mt-2 text-lg font-bold">
                   Як проста фраза стає природною й іде в пам’ять
@@ -554,14 +554,28 @@ export function InteractiveTutorial({
                 )}
               </div>
 
+              <div className="card-subtle space-y-2 p-4">
+                <div className="flex items-center gap-2 text-xs font-bold">
+                  <BookOpen className="h-4 w-4" style={{ color: "var(--accent)" }} />
+                  Миттєвий переклад дотиком → у Картки
+                </div>
+                <p className="text-secondary text-xs leading-relaxed">
+                  Торкнися <strong>будь-якого німецького слова</strong> у діалозі,
+                  аудіюванні чи вправах — переклад з’явиться миттєво (з розбором
+                  відокремлюваних дієслів типу <em>fangen … an → anfangen</em> та
+                  складних слів <em>Komposita</em>). Однією кнопкою додавай його
+                  у <strong>Картки</strong> з повторенням після сну.
+                </p>
+              </div>
+
               <div className="card-subtle space-y-3 p-4">
                 <div className="flex items-center gap-2 text-xs font-bold">
                   <Volume2 className="h-4 w-4" style={{ color: "var(--accent)" }} />
-                  Золоте правило FSRS: завжди промовляй фразу вголос!
+                  Золоте правило карток: завжди промовляй фразу вголос!
                 </div>
                 <p className="text-secondary text-xs">
-                  Натисни оцінку, щоб побачити, як FSRS-6 підбере дату
-                  наступного повторення:
+                  Натисни оцінку, щоб побачити, як розумне повторення підбере дату
+                  наступного разу:
                 </p>
 
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -628,9 +642,7 @@ export function InteractiveTutorial({
               <div className="card-subtle space-y-3 p-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-base font-bold">{activeSection.label}</span>
-                  <span
-                    className={`${toneBadgeClass(activeSection.tone)} rounded-full px-2.5 py-0.5 text-[11px] font-semibold`}
-                  >
+                  <span className="badge-accent rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
                     {activeSection.id === "radar" || activeSection.id === "studio"
                       ? "Верхнє меню"
                       : "Нижнє меню"}
@@ -757,7 +769,7 @@ export function InteractiveTutorial({
                     style={{ color: "var(--accent)" }}
                   />
                   <span>
-                    <strong>1. Говори вголос.</strong> Навіть картки FSRS і
+                    <strong>1. Говори вголос.</strong> Навіть картки і
                     самовиправлення працюють лише тоді, коли ти артикулюєш фразу.
                   </span>
                 </div>
@@ -837,26 +849,14 @@ export function InteractiveTutorial({
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
             ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenStudio();
-                  }}
-                  className="btn-secondary px-3 py-2 text-xs font-semibold"
-                >
-                  У Студію
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  Зрозуміло — почати!
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={onFinish}
+                className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Зрозуміло — почати!
+              </button>
             )}
           </div>
         </div>

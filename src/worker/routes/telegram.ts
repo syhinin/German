@@ -258,13 +258,19 @@ telegramRoutes.post("/webhook/telegram", async (c) => {
         telegramChatId: chatId,
       });
 
-      await c.env.DB.prepare(
-        `UPDATE invite_tokens
-         SET uses_count = uses_count + 1, claimed_by_user_id = ?
-         WHERE code = ?`
-      )
-        .bind(memberId, invite.code)
-        .run();
+      if (invite.uses_count + 1 >= invite.max_uses) {
+        await c.env.DB.prepare("DELETE FROM invite_tokens WHERE code = ?")
+          .bind(invite.code)
+          .run();
+      } else {
+        await c.env.DB.prepare(
+          `UPDATE invite_tokens
+           SET uses_count = uses_count + 1, claimed_by_user_id = ?
+           WHERE code = ?`
+        )
+          .bind(memberId, invite.code)
+          .run();
+      }
 
       const phaseLabel =
         phase === 0 ? "A2 → B1" : phase === 1 ? "B1 → B2" : "B2 → C1";

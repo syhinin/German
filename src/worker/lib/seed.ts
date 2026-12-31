@@ -3,6 +3,60 @@ import { GERMAN_LEXICON_SEED } from "./lexicon-seed";
 
 const seededDbs = new WeakSet<D1Database>();
 
+const BUILTIN_SCENARIO_HINTS: Record<string, string[]> = {
+  "sc-p0-d1": [
+    "Am Wochenende habe ich ..., weil ...",
+    "Ich denke, dass wir uns am ... treffen könnten.",
+    "Deshalb möchte ich heute zuerst ... erledigen.",
+    "Hast du morgen Zeit, um kurz über ... zu sprechen?",
+  ],
+  "sc-p0-d2": [
+    "Obwohl es gut aussieht, habe ich eigentlich ... bestellt.",
+    "Könnten Sie das bitte umtauschen?",
+    "Ich sage kurz Bescheid, damit es kein Missverständnis gibt.",
+    "Ich hätte gerne noch ein Glas Wasser und die Rechnung.",
+  ],
+  "sc-p0-d3": [
+    "Ich warte noch auf die Rückmeldung von ...",
+    "Es dauert leider etwas länger, weil ...",
+    "Trotzdem bin ich sicher, dass wir ... schaffen.",
+    "Ich schlage vor, dass wir ... auf ... verschieben.",
+  ],
+  "sc-p0-d4": [
+    "Seit gestern funktioniert die Heizung in der Wohnung nicht mehr.",
+    "Es wäre gut, wenn ein Handwerker bald kommen könnte.",
+    "Der Wasserhahn im Bad oder in der Küche tropft stark.",
+    "Können Sie mir Bescheid geben, wann jemand kommen kann?",
+  ],
+  "sc-p0-d5": [
+    "Mir gefallen die Berge besser, weil ...",
+    "Obwohl die Zugfahrt etwas teurer ist, ...",
+    "Ich würde lieber ... als ...",
+    "Wenn das Wetter gut bleibt, können wir ...",
+  ],
+  "sc-p0-d6": [
+    "Ich merke, dass ich schneller spreche, wenn ...",
+    "Deshalb nehme ich mir jeden Tag ... Minuten Zeit.",
+    "Wenn ich laut übe, klappt es viel besser.",
+    "Mein Ziel für nächste Woche ist es, ... zu üben.",
+  ],
+  "sc-p1-d1": [
+    "Einerseits bietet Homeoffice mehr Fokus, andererseits ...",
+    "Das ist sinnvoll, zumal der Arbeitsweg entfällt.",
+    "Wohingegen die Zusammenarbeit im Büro spontaner bleibt.",
+  ],
+  "sc-p1-d3": [
+    "Es würde sich langfristig lohnen, in ... zu investieren.",
+    "Insofern wäre ein Pilotprojekt für drei Monate ideal.",
+    "Könnten wir uns auf eine konkrete Testphase einigen?",
+  ],
+  "sc-p2-d1": [
+    "Man muss beiden Aspekten Rechnung tragen.",
+    "Nichtsdestotrotz birgt eine Überregulierung erhebliche Risiken.",
+    "Aus meiner Sicht sollte man ... stärker in Betracht ziehen.",
+  ],
+};
+
 const STARTER_PATTERNS = [
   {
     code: "satzklammer_nebensatz",
@@ -274,76 +328,49 @@ export async function ensureSeeded(db: D1Database): Promise<void> {
         )
         .bind(
           JSON.stringify(["weil", "dass", "deshalb"]),
-          JSON.stringify([
-            "Am Wochenende habe ich ..., weil ...",
-            "Ich denke, dass wir uns am ... treffen könnten.",
-            "Hast du morgen Zeit, um kurz über ... zu sprechen?",
-            "Deshalb möchte ich heute zuerst ... erledigen."
-          ]),
+          JSON.stringify(BUILTIN_SCENARIO_HINTS["sc-p0-d1"]),
           now,
           JSON.stringify(["obwohl", "damit", "könnte"]),
-          JSON.stringify([
-            "Entschuldigung, ich habe eigentlich ... bestellt.",
-            "Könnten Sie das bitte umtauschen?",
-            "Ich hätte gerne ein Glas Wasser dazu.",
-            "Obwohl es gut aussieht, habe ich etwas anderes erwartet."
-          ]),
+          JSON.stringify(BUILTIN_SCENARIO_HINTS["sc-p0-d2"]),
           now,
           JSON.stringify(["weil", "warten auf", "trotzdem"]),
-          JSON.stringify([
-            "Ich warte noch auf die Rückmeldung von ...",
-            "Es dauert leider etwas länger, weil ...",
-            "Trotzdem bin ich sicher, dass wir ... schaffen.",
-            "Ich schlage vor, dass wir ... auf ... verschieben."
-          ]),
+          JSON.stringify(BUILTIN_SCENARIO_HINTS["sc-p0-d3"]),
           now,
           JSON.stringify(["seit", "wenn", "in der / im"]),
-          JSON.stringify([
-            "Seit gestern funktioniert ... in der Wohnung nicht mehr.",
-            "Es wäre gut, wenn ein Handwerker bald kommen könnte.",
-            "Am Donnerstag bin ich ab ... Uhr zu Hause.",
-            "Können Sie mir Bescheid geben, wann ...?"
-          ]),
+          JSON.stringify(BUILTIN_SCENARIO_HINTS["sc-p0-d4"]),
           now,
           JSON.stringify(["obwohl", "lieber", "weil"]),
-          JSON.stringify([
-            "Mir gefallen die Berge besser, weil ...",
-            "Obwohl die Zugfahrt etwas teurer ist, ...",
-            "Ich würde lieber ... als ...",
-            "Wenn das Wetter gut bleibt, können wir ..."
-          ]),
+          JSON.stringify(BUILTIN_SCENARIO_HINTS["sc-p0-d5"]),
           now,
           JSON.stringify(["wenn", "dass", "deshalb"]),
-          JSON.stringify([
-            "Ich merke, dass ich schneller spreche, wenn ...",
-            "Früher war es schwer, aber jetzt ...",
-            "Deshalb nehme ich mir jeden Tag ... Minuten Zeit.",
-            "Mein Ziel für nächste Woche ist es, ... zu üben."
-          ]),
+          JSON.stringify(BUILTIN_SCENARIO_HINTS["sc-p0-d6"]),
           now,
           JSON.stringify(["wohingegen", "zumal", "einerseits ... andererseits"]),
-          JSON.stringify([
-            "Einerseits bietet Homeoffice mehr Fokus, andererseits ...",
-            "Das ist sinnvoll, zumal der Arbeitsweg entfällt.",
-            "Wohingegen die Zusammenarbeit im Büro spontaner bleibt."
-          ]),
+          JSON.stringify(BUILTIN_SCENARIO_HINTS["sc-p1-d1"]),
           now,
           JSON.stringify(["insofern", "hätte/könnte", "sich lohnen"]),
-          JSON.stringify([
-            "Es würde sich langfristig lohnen, in ... zu investieren.",
-            "Insofern wäre ein Pilotprojekt für drei Monate ideal.",
-            "Könnten wir uns auf eine konkrete Testphase einigen?"
-          ]),
+          JSON.stringify(BUILTIN_SCENARIO_HINTS["sc-p1-d3"]),
           now,
           JSON.stringify(["nichtsdestotrotz", "in Betracht ziehen", "Rechnung tragen"]),
-          JSON.stringify([
-            "Man muss beiden Aspekten Rechnung tragen.",
-            "Nichtsdestotrotz birgt eine Überregulierung erhebliche Risiken.",
-            "Aus meiner Sicht sollte man ... stärker in Betracht ziehen."
-          ]),
+          JSON.stringify(BUILTIN_SCENARIO_HINTS["sc-p2-d1"]),
           now
         ),
     ]);
+  }
+
+  // Sync built-in scenario hints on existing DBs so first 3 hints always cover all target connectors
+  try {
+    await db.batch(
+      Object.entries(BUILTIN_SCENARIO_HINTS).map(([id, hints]) =>
+        db
+          .prepare(
+            "UPDATE scenarios SET hints_json = ? WHERE id = ? AND source = 'builtin'"
+          )
+          .bind(JSON.stringify(hints), id)
+      )
+    );
+  } catch {
+    // non-fatal on pre-migration DBs
   }
 
   // Stage 2 seed: ensure pluricentric D-A-CH listening clips exist even on already-seeded DBs

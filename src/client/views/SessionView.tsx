@@ -82,7 +82,9 @@ export function SessionView({
     .reverse()
     .find((t) => t.role === "assistant");
   const currentHints =
-    lastAssistantTurn?.hints && lastAssistantTurn.hints.length > 0
+    userTurnCount === 0 && scenario?.hints && scenario.hints.length > 0
+      ? scenario.hints.slice(0, 3)
+      : lastAssistantTurn?.hints && lastAssistantTurn.hints.length > 0
       ? lastAssistantTurn.hints
       : scenario?.hints ?? [];
 

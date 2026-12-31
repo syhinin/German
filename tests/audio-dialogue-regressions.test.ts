@@ -5,6 +5,7 @@ import { createMigratedTestDb } from "./helpers/sqlite-d1";
 import { formatTextForTtsSpeech } from "../src/shared/tts-sanitize";
 import { detectUsedConnectors } from "../src/shared/connector-match";
 import { appendMp3SilenceTail } from "../src/worker/lib/tts-google";
+import { ensureSeeded } from "../src/worker/lib/seed";
 import {
   clearAudioCache,
   onAudioStateChange,
@@ -184,6 +185,59 @@ describe("Deterministic target connector matching (Bug 3)", () => {
     expect(
       detectUsedConnectors("Trotzdem schaffen wir den Termin bis Freitag.", targets)
     ).toEqual(["trotzdem"]);
+  });
+
+  it("matches slash alternatives, pair connectors with ellipses, and Konjunktiv modal inflections", () => {
+    expect(
+      detectUsedConnectors("Der Wasserhahn im Bad tropft stark.", ["in der / im"])
+    ).toEqual(["in der / im"]);
+    expect(
+      detectUsedConnectors("Die Heizung in der Wohnung ist kaputt.", ["in der / im"])
+    ).toEqual(["in der / im"]);
+    expect(
+      detectUsedConnectors(
+        "Einerseits bietet Homeoffice Ruhe, andererseits fehlt der Kontakt.",
+        ["einerseits ... andererseits"]
+      )
+    ).toEqual(["einerseits ... andererseits"]);
+    expect(
+      detectUsedConnectors("Könnten Sie das bitte umtauschen?", ["könnte"])
+    ).toEqual(["könnte"]);
+    expect(
+      detectUsedConnectors("Ich hätte gerne noch eine Frage.", ["hätte/könnte"])
+    ).toEqual(["hätte/könnte"]);
+  });
+
+  it("covers 100% of target_connectors inside the first 3 hints of every built-in scenario", async () => {
+    const { db, sqlite } = createMigratedTestDb();
+    try {
+      await ensureSeeded(db);
+      const { results: scenarios } = await db
+        .prepare(
+          "SELECT id, target_connectors_json, hints_json FROM scenarios WHERE source = 'builtin' ORDER BY id ASC"
+        )
+        .all<{
+          id: string;
+          target_connectors_json: string;
+          hints_json: string;
+        }>();
+
+      expect(scenarios.length).toBeGreaterThanOrEqual(9);
+      for (const sc of scenarios) {
+        const targets = JSON.parse(sc.target_connectors_json) as string[];
+        const hints = JSON.parse(sc.hints_json) as string[];
+        const firstThreeFilled = hints
+          .slice(0, 3)
+          .map((h) => h.replace(/\.{3,}|…/g, "gut arbeiten"))
+          .join(" ");
+        const matched = detectUsedConnectors(firstThreeFilled, targets);
+        expect(matched, `Scenario ${sc.id} missing connector coverage in first 3 hints`).toEqual(
+          targets
+        );
+      }
+    } finally {
+      sqlite.close();
+    }
   });
 });
 

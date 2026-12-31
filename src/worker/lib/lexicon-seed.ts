@@ -757,6 +757,13 @@ const CURATED_ENTRIES: SeedTuple[] = [
   ["hartmann", "Hartmann", "прізвище", "Гартманн", null, null, null],
   ["dr", "Dr.", "титул", "доктор (науковий ступінь)", null, null, null],
   ["münchen", "München", "власна назва (місто)", "Мюнхен", null, null, null],
+  ["missverständnis", "das Missverständnis", "das Missverständnis (n)", "непорозуміння", null, null, null],
+  ["tropft", "tropfen", "дієслово", "капає / протікає", null, null, null],
+  ["bad", "das Bad", "das Bad (n)", "ванна кімната", null, null, null],
+  ["jemand", "jemand", "займенник", "хтось", null, null, null],
+  ["sage", "sagen", "дієслово (ich)", "кажу / повідомляю", "Bescheid sagen", "повідомити / дати знати", null],
+  ["übe", "üben", "дієслово (ich)", "тренуюся / практикую", null, null, null],
+  ["laut", "laut", "прикметник / прийменник (+ Dat/Gen)", "голосно / за словами (laut Studien)", null, null, null],
 ];
 
 function buildLexiconSeed(): LexiconEntry[] {
