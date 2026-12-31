@@ -739,8 +739,28 @@ export interface WordLookupResult {
   translation_uk: string;
   chunk_de: string | null;
   chunk_translation_uk: string | null;
+  grammar_note_uk?: string | null;
+  split_parts?: [string, string] | null;
   register: "standard" | "umgangssprache" | "bildungssprache";
   cached: boolean;
   already_in_deck: boolean;
   saved_today_count: number;
+}
+
+export interface LexiconEntry {
+  word_norm: string;
+  lemma_de: string;
+  article_or_pattern: string;
+  translation_uk: string;
+  chunk_de: string | null;
+  chunk_translation_uk: string | null;
+  grammar_note_uk: string | null;
+  register: "standard" | "umgangssprache" | "bildungssprache";
+  is_separable: boolean;
+}
+
+export interface LexiconPayload {
+  entries: Record<string, LexiconEntry>;
+  deckPhrases: string[];
+  savedTodayCount: number;
 }

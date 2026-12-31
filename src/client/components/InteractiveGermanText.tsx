@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { tokenizeGermanText } from "../../shared/german-tokenize";
 import { useWordLookup } from "../lib/word-lookup-context";
 
@@ -10,14 +10,20 @@ interface InteractiveGermanTextProps {
 
 /**
  * Renders German text cleanly while making individual words tappable
- * for contextual Ukrainian translation and 1-tap Sleep-Sandwich card saving.
+ * for instant Ukrainian translation and 1-tap Sleep-Sandwich card saving.
  */
 export function InteractiveGermanText({
   text,
   disabled = false,
   className = "",
 }: InteractiveGermanTextProps) {
-  const { lookupWord } = useWordLookup();
+  const { lookupWord, prefetchText } = useWordLookup();
+
+  useEffect(() => {
+    if (!disabled && text.trim().length > 0) {
+      prefetchText(text);
+    }
+  }, [text, disabled, prefetchText]);
 
   const tokens = useMemo(
     () => (disabled ? [] : tokenizeGermanText(text)),

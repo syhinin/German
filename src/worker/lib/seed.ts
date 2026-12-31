@@ -1,4 +1,7 @@
 import type { Phase } from "../../shared/types";
+import { GERMAN_LEXICON_SEED } from "./lexicon-seed";
+
+const seededDbs = new WeakSet<D1Database>();
 
 const STARTER_PATTERNS = [
   {
@@ -229,6 +232,10 @@ export async function seedNewMember(
 }
 
 export async function ensureSeeded(db: D1Database): Promise<void> {
+  if (seededDbs.has(db)) {
+    return;
+  }
+
   const existingProfile = await db
     .prepare("SELECT id FROM user_profile WHERE id = 'owner'")
     .first<{ id: string }>();
@@ -363,6 +370,47 @@ export async function ensureSeeded(db: D1Database): Promise<void> {
     }
   } catch {
     // Table may not exist yet before 0003_stage3 migration runs
+  }
+
+  // Instant dictionary seed: ensure core German-Ukrainian lexicon exists in D1
+  try {
+    const lexCount = await db
+      .prepare("SELECT COUNT(*) as cnt FROM german_lexicon")
+      .first<{ cnt: number }>();
+
+    if ((lexCount?.cnt ?? 0) < GERMAN_LEXICON_SEED.length) {
+      await ensureLexiconSeeded(db);
+    }
+    seededDbs.add(db);
+  } catch {
+    // Table may not exist yet before 0012_instant_dictionary migration runs
+  }
+}
+
+export async function ensureLexiconSeeded(db: D1Database): Promise<void> {
+  const CHUNK_SIZE = 50;
+  for (let i = 0; i < GERMAN_LEXICON_SEED.length; i += CHUNK_SIZE) {
+    const slice = GERMAN_LEXICON_SEED.slice(i, i + CHUNK_SIZE);
+    const statements = slice.map((item) =>
+      db
+        .prepare(
+          `INSERT OR REPLACE INTO german_lexicon
+           (word_norm, lemma_de, article_or_pattern, translation_uk, chunk_de, chunk_translation_uk, grammar_note_uk, register, is_separable)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          item.word_norm,
+          item.lemma_de,
+          item.article_or_pattern,
+          item.translation_uk,
+          item.chunk_de,
+          item.chunk_translation_uk,
+          item.grammar_note_uk,
+          item.register,
+          item.is_separable ? 1 : 0
+        )
+    );
+    await db.batch(statements);
   }
 }
 

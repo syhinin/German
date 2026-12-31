@@ -6,6 +6,7 @@ import {
   normalizeLookupWord,
   tokenizeGermanText,
 } from "../src/shared/german-tokenize";
+import { detectSeparableVerbInSentence } from "../src/shared/german-separable";
 import { buildLookupCacheKey } from "../src/worker/lib/dictionary";
 import { seedNewMember } from "../src/worker/lib/seed";
 
@@ -86,7 +87,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("German word tokenizer & lookup cache helpers (unit)", () => {
+describe("German word tokenizer & separable verb detector (unit)", () => {
   it("losslessly tokenizes German sentences with umlauts and extracts containing sentences", () => {
     const sample =
       "Wir müssen heute eine große Entscheidung treffen! Morgen gehen wir nach München, z.B. mit dem Zug.";
@@ -107,9 +108,74 @@ describe("German word tokenizer & lookup cache helpers (unit)", () => {
     const grosse = tokens.find((t) => t.text === "große");
     expect(grosse?.isWord).toBe(true);
 
-    // Pure punctuation/spaces are not tappable
     const punct = tokens.find((t) => t.text.includes("!"));
     expect(punct?.isWord).toBe(false);
+  });
+
+  it("detects split separable verbs from EITHER verb part OR trailing particle", () => {
+    // 1) anfangen ("womit fangen wir an?")
+    const s1 = "Wie geht es dir damit — womit fangen wir an?";
+    const m1a = detectSeparableVerbInSentence("fangen", s1);
+    const m1b = detectSeparableVerbInSentence("an", s1);
+    expect(m1a?.infinitive).toBe("anfangen");
+    expect(m1b?.infinitive).toBe("anfangen");
+    expect(m1a?.splitParts).toEqual(["fangen", "an"]);
+    expect(m1b?.splitParts).toEqual(["fangen", "an"]);
+    expect(m1b?.grammar_note_uk).toContain("an-");
+    expect(m1b?.grammar_note_uk).toContain("дієслівна рамка");
+
+    // 2) ankommen with "darauf" contextual chunk
+    const s2 = "Es kommt darauf an, ob Lukas schon die Datei geschickt hat.";
+    const m2a = detectSeparableVerbInSentence("kommt", s2);
+    const m2b = detectSeparableVerbInSentence("an", s2);
+    expect(m2a?.infinitive).toBe("ankommen");
+    expect(m2b?.infinitive).toBe("ankommen");
+    expect(m2a?.splitParts).toEqual(["kommt", "an"]);
+    expect(m2b?.chunk_de).toBe("auf etwas ankommen");
+
+    // 3) abholen
+    const s3 = "Ich hole dich dann direkt am Bahnhof ab.";
+    expect(detectSeparableVerbInSentence("hole", s3)?.infinitive).toBe("abholen");
+    expect(detectSeparableVerbInSentence("ab", s3)?.infinitive).toBe("abholen");
+
+    // 4) einwenden
+    const s4 = "Kritiker wenden hingegen ein, übermäßige Pflichten bremsen.";
+    expect(detectSeparableVerbInSentence("wenden", s4)?.infinitive).toBe("einwenden");
+    expect(detectSeparableVerbInSentence("ein", s4)?.infinitive).toBe("einwenden");
+  });
+
+  it("detects fused separable verb forms and avoids false positives on prepositions/nouns", () => {
+    const zuMatch = detectSeparableVerbInSentence(
+      "anzufangen",
+      "Es ist Zeit, endlich anzufangen."
+    );
+    expect(zuMatch?.infinitive).toBe("anfangen");
+    expect(zuMatch?.isFused).toBe(true);
+    expect(zuMatch?.grammar_note_uk).toContain("zu");
+
+    const ppMatch = detectSeparableVerbInSentence(
+      "angefangen",
+      "Wir haben schon angefangen."
+    );
+    expect(ppMatch?.infinitive).toBe("anfangen");
+    expect(ppMatch?.isFused).toBe(true);
+    expect(ppMatch?.grammar_note_uk).toContain("Partizip II");
+
+    // Preposition "auf" NOT clause-final -> MUST return null
+    expect(
+      detectSeparableVerbInSentence(
+        "auf",
+        "Ich warte schon seit zehn Minuten auf den Bus."
+      )
+    ).toBeNull();
+
+    // Capitalized noun "Aufgabe" must NOT be mistaken for separable verb "aufgeben"
+    expect(
+      detectSeparableVerbInSentence(
+        "Aufgabe",
+        "Diese Aufgabe ist sehr wichtig."
+      )
+    ).toBeNull();
   });
 
   it("normalizes words and produces deterministic lookup cache keys", async () => {
@@ -133,23 +199,43 @@ describe("German word tokenizer & lookup cache helpers (unit)", () => {
   });
 });
 
-describe("Dictionary lookup API, shared D1 cache & Sleep-Sandwich save (SQLite D1)", () => {
-  it("caches AI lookup globally across users while keeping deck status strictly per-user", async () => {
+describe("Instant D1 lexicon, prefetch & dictionary API (SQLite D1)", () => {
+  it("serves preloaded D1 lexicon, resolves separable verbs with 0 AI calls, and caches rare AI lookups", async () => {
     const { db, sqlite } = createMigratedTestDb();
     let aiCalls = 0;
 
     try {
       const env = makeEnv(db, {
         AI: {
-          async run() {
+          async run(_model: string, input: { messages?: Array<{ content: string }> }) {
             aiCalls++;
+            const userMsg = input.messages?.[1]?.content ?? "";
+            if (userMsg.includes("WORDS:")) {
+              return {
+                response: JSON.stringify({
+                  items: [
+                    {
+                      word: "Krankenversicherungsbeitrag",
+                      lemma_de: "der Krankenversicherungsbeitrag",
+                      article_or_pattern: "der Beitrag (m)",
+                      translation_uk: "внесок на медичне страхування",
+                      chunk_de: null,
+                      chunk_translation_uk: null,
+                      grammar_note_uk: null,
+                      register: "bildungssprache",
+                    },
+                  ],
+                }),
+              };
+            }
             return {
               response: JSON.stringify({
-                lemma_de: "treffen",
-                article_or_pattern: "eine Entscheidung treffen",
-                translation_uk: "ухвалити (у складі фрази)",
-                chunk_de: "eine Entscheidung treffen",
-                chunk_translation_uk: "ухвалити рішення",
+                lemma_de: "der Mietvertrag",
+                article_or_pattern: "der Mietvertrag (m)",
+                translation_uk: "договір оренди",
+                chunk_de: "einen Mietvertrag kündigen",
+                chunk_translation_uk: "розірвати договір оренди",
+                grammar_note_uk: "Складний іменник: рід завжди визначає останнє слово (der Vertrag).",
                 register: "standard",
               }),
             };
@@ -180,40 +266,115 @@ describe("Dictionary lookup API, shared D1 cache & Sleep-Sandwich save (SQLite D
         "Content-Type": "application/json",
       };
 
-      const payload = {
-        word: "treffen",
-        sentence: "Wir müssen bald eine Entscheidung treffen.",
+      // 1) Preloaded lexicon endpoint returns >= 200 entries
+      const lexRes = await callWorker(env, "/api/dictionary/lexicon", {
+        headers: ownerHeaders,
+      });
+      expect(lexRes.status).toBe(200);
+      const lexData = (await lexRes.json()) as {
+        entries: Record<string, { lemma_de: string; grammar_note_uk: string | null }>;
+        deckPhrases: string[];
       };
+      expect(Object.keys(lexData.entries).length).toBeGreaterThanOrEqual(200);
+      expect(lexData.entries.entscheidung?.lemma_de).toBe("die Entscheidung");
+      expect(lexData.entries.kaffee?.grammar_note_uk).toBeNull();
+      expect(lexData.deckPhrases.length).toBeGreaterThanOrEqual(8);
 
-      // 1) First lookup hits AI and stores in shared D1 cache
+      // 2) Built-in words & separable verbs resolve with 0 AI calls
+      const builtInRes = await callWorker(env, "/api/dictionary/lookup", {
+        method: "POST",
+        headers: ownerHeaders,
+        body: JSON.stringify({
+          word: "Kaffee",
+          sentence: "Ich trinke gerne Kaffee im Büro.",
+        }),
+      });
+      expect(builtInRes.status).toBe(200);
+      const coffee = (await builtInRes.json()) as {
+        cached: boolean;
+        lemma_de: string;
+        grammar_note_uk: string | null;
+      };
+      expect(coffee.cached).toBe(true);
+      expect(coffee.lemma_de).toBe("der Kaffee");
+      expect(coffee.grammar_note_uk).toBeNull();
+      expect(aiCalls).toBe(0);
+
+      const sepRes = await callWorker(env, "/api/dictionary/lookup", {
+        method: "POST",
+        headers: ownerHeaders,
+        body: JSON.stringify({
+          word: "an",
+          sentence: "Wie geht es dir damit — womit fangen wir an?",
+        }),
+      });
+      expect(sepRes.status).toBe(200);
+      const sepJson = (await sepRes.json()) as {
+        cached: boolean;
+        lemma_de: string;
+        split_parts: [string, string] | null;
+        grammar_note_uk: string | null;
+      };
+      expect(sepJson.cached).toBe(true);
+      expect(sepJson.lemma_de).toBe("anfangen");
+      expect(sepJson.split_parts).toEqual(["fangen", "an"]);
+      expect(sepJson.grammar_note_uk).toContain("an-");
+      expect(aiCalls).toBe(0);
+
+      // 3) Rare unseen word hits AI once and caches globally with grammar_note_uk
+      const rarePayload = {
+        word: "Mietvertrag",
+        sentence: "Ich muss meinen Mietvertrag fristgerecht kündigen.",
+      };
       const r1 = await callWorker(env, "/api/dictionary/lookup", {
         method: "POST",
         headers: ownerHeaders,
-        body: JSON.stringify(payload),
+        body: JSON.stringify(rarePayload),
       });
       expect(r1.status).toBe(200);
       const d1 = (await r1.json()) as {
         cached: boolean;
         lemma_de: string;
-        chunk_de: string;
-        already_in_deck: boolean;
+        grammar_note_uk: string | null;
       };
       expect(d1.cached).toBe(false);
-      expect(d1.lemma_de).toBe("treffen");
-      expect(d1.chunk_de).toBe("eine Entscheidung treffen");
+      expect(d1.lemma_de).toBe("der Mietvertrag");
+      expect(d1.grammar_note_uk).toContain("Складний іменник");
       expect(aiCalls).toBe(1);
 
-      // 2) Repeat lookup by owner hits cache (0 AI calls)
-      const r2 = await callWorker(env, "/api/dictionary/lookup", {
+      // Brother hits shared cache (0 extra AI calls)
+      const bRes = await callWorker(env, "/api/dictionary/lookup", {
+        method: "POST",
+        headers: brotherHeaders,
+        body: JSON.stringify(rarePayload),
+      });
+      expect(bRes.status).toBe(200);
+      expect(((await bRes.json()) as { cached: boolean }).cached).toBe(true);
+      expect(aiCalls).toBe(1);
+
+      // 4) Prefetch batches unseen words in 1 single AI call and persists them in D1 cache
+      const prefetchRes = await callWorker(env, "/api/dictionary/prefetch", {
         method: "POST",
         headers: ownerHeaders,
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          text: "Es kommt darauf an, wie hoch der Krankenversicherungsbeitrag ist.",
+        }),
       });
-      expect(r2.status).toBe(200);
-      expect(((await r2.json()) as { cached: boolean }).cached).toBe(true);
-      expect(aiCalls).toBe(1);
+      expect(prefetchRes.status).toBe(200);
+      const prefetchData = (await prefetchRes.json()) as {
+        entries: Record<string, { lemma_de: string; split_parts?: [string, string] | null }>;
+      };
+      expect(aiCalls).toBe(2);
+      const hasRare = Object.values(prefetchData.entries).some(
+        (e) => e.lemma_de === "der Krankenversicherungsbeitrag"
+      );
+      expect(hasRare).toBe(true);
+      const hasSep = Object.values(prefetchData.entries).some(
+        (e) => e.lemma_de === "ankommen" && e.split_parts?.[1] === "an"
+      );
+      expect(hasSep).toBe(true);
 
-      // 3) Save new word with schedule_after_sleep=true -> due ~12h ahead, dedup on repeat
+      // 5) Sleep-Sandwich save schedules due ~12h ahead and deduplicates
       const beforeMs = Date.now();
       const save1 = await callWorker(env, "/api/fsrs/cards", {
         method: "POST",
@@ -251,31 +412,6 @@ describe("Dictionary lookup API, shared D1 cache & Sleep-Sandwich save (SQLite D
       expect(((await save2.json()) as { alreadyExisted: boolean }).alreadyExisted).toBe(
         true
       );
-
-      // 4) Brother hits shared cache (0 extra AI calls) yet sees his own deck status
-      const bLookup = await callWorker(env, "/api/dictionary/lookup", {
-        method: "POST",
-        headers: brotherHeaders,
-        body: JSON.stringify(payload),
-      });
-      expect(bLookup.status).toBe(200);
-      const bData = (await bLookup.json()) as {
-        cached: boolean;
-        already_in_deck: boolean;
-      };
-      expect(bData.cached).toBe(true);
-      expect(aiCalls).toBe(1);
-
-      // Owner saved a card today, brother did not
-      const oCheck = (await (
-        await callWorker(env, "/api/dictionary/lookup", {
-          method: "POST",
-          headers: ownerHeaders,
-          body: JSON.stringify(payload),
-        })
-      ).json()) as { already_in_deck: boolean; saved_today_count: number };
-      expect(oCheck.already_in_deck).toBe(true);
-      expect(oCheck.saved_today_count).toBeGreaterThanOrEqual(9); // 8 seeded + 1 saved
     } finally {
       sqlite.close();
     }

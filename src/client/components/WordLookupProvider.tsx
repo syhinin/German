@@ -1,11 +1,13 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import {
   BookmarkPlus,
+  BookOpen,
   CheckCircle2,
   Loader2,
   Moon,
@@ -16,12 +18,70 @@ import { apiFetch } from "../lib/api";
 import { speakGerman } from "../lib/audio";
 import { hapticNotify, hapticTap } from "../lib/telegram";
 import { WordLookupContext } from "../lib/word-lookup-context";
-import type { UserProfile, WordLookupResult } from "../../shared/types";
+import {
+  normalizeLookupWord,
+  tokenizeGermanText,
+} from "../../shared/german-tokenize";
+import {
+  detectSeparableVerbInSentence,
+  lookupInLexiconMap,
+} from "../../shared/german-separable";
+import type {
+  LexiconEntry,
+  LexiconPayload,
+  UserProfile,
+  WordLookupResult,
+} from "../../shared/types";
 
 interface WordLookupProviderProps {
   profile: UserProfile | null;
   onCardSaved?: () => void;
   children: ReactNode;
+}
+
+type CachedLookupEntry = Omit<
+  WordLookupResult,
+  "already_in_deck" | "saved_today_count"
+>;
+
+function normSentenceKey(sentence: string): string {
+  return sentence.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function renderHighlightedSentence(
+  sentence: string,
+  splitParts?: [string, string] | null
+): ReactNode {
+  if (!splitParts) {
+    return <>«{sentence}»</>;
+  }
+  const partA = splitParts[0].toLowerCase();
+  const partB = splitParts[1].toLowerCase();
+  const tokens = tokenizeGermanText(sentence);
+  return (
+    <>
+      «
+      {tokens.map((tok, idx) => {
+        const norm = tok.isWord ? normalizeLookupWord(tok.text) : "";
+        const isHit = norm && (norm === partA.toLowerCase() || norm === partB.toLowerCase());
+        return isHit ? (
+          <mark
+            key={idx}
+            className="rounded px-1 font-semibold not-italic"
+            style={{
+              backgroundColor: "var(--accent-soft)",
+              color: "var(--accent-text)",
+            }}
+          >
+            {tok.text}
+          </mark>
+        ) : (
+          <span key={idx}>{tok.text}</span>
+        );
+      })}
+      »
+    </>
+  );
 }
 
 export function WordLookupProvider({
@@ -38,6 +98,113 @@ export function WordLookupProvider({
   const [saving, setSaving] = useState<"chunk" | "word" | null>(null);
   const [savedLabel, setSavedLabel] = useState<string | null>(null);
 
+  const lexiconMapRef = useRef<Map<string, LexiconEntry>>(new Map());
+  const lexiconLoadedRef = useRef(false);
+  const deckPhrasesRef = useRef<Set<string>>(new Set());
+  const savedTodayRef = useRef(0);
+  const contextCacheRef = useRef<Map<string, CachedLookupEntry>>(new Map());
+  const prefetchedTextsRef = useRef<Set<string>>(new Set());
+  const pendingPrefetchQueueRef = useRef<string[]>([]);
+
+  const isInDeck = useCallback((lemmaDe: string, chunkDe: string | null) => {
+    const deck = deckPhrasesRef.current;
+    if (deck.has(lemmaDe.toLowerCase())) return true;
+    if (chunkDe && deck.has(chunkDe.toLowerCase())) return true;
+    return false;
+  }, []);
+
+  const flushPrefetchText = useCallback((rawText: string) => {
+    const text = rawText.trim();
+    if (!text || prefetchedTextsRef.current.has(text)) return;
+
+    const tokens = tokenizeGermanText(text);
+    const hasMissing = tokens.some((tok) => {
+      if (!tok.isWord) return false;
+      const wordNorm = normalizeLookupWord(tok.text);
+      if (!wordNorm || wordNorm.length < 2) return false;
+      const ctxKey = `${wordNorm}||${normSentenceKey(tok.sentence)}`;
+      if (contextCacheRef.current.has(ctxKey)) return false;
+      if (detectSeparableVerbInSentence(tok.text, tok.sentence)) return false;
+      if (lookupInLexiconMap(wordNorm, lexiconMapRef.current)) return false;
+      return true;
+    });
+
+    if (!hasMissing) {
+      prefetchedTextsRef.current.add(text);
+      return;
+    }
+
+    prefetchedTextsRef.current.add(text);
+    void apiFetch<{ entries: Record<string, CachedLookupEntry> }>(
+      "/api/dictionary/prefetch",
+      {
+        method: "POST",
+        body: JSON.stringify({ text: text.slice(0, 3500) }),
+      }
+    )
+      .then((res) => {
+        for (const [k, v] of Object.entries(res.entries ?? {})) {
+          contextCacheRef.current.set(k, v);
+        }
+      })
+      .catch(() => {
+        // Non-blocking background prefetch
+      });
+  }, []);
+
+  // Preload core D1 German-Ukrainian lexicon once per signed-in user
+  useEffect(() => {
+    const profileId = profile?.id;
+    if (!profileId) return;
+
+    let cancelled = false;
+    lexiconLoadedRef.current = false;
+    prefetchedTextsRef.current.clear();
+
+    void apiFetch<LexiconPayload>("/api/dictionary/lexicon")
+      .then((payload) => {
+        if (cancelled) return;
+        const map = new Map<string, LexiconEntry>();
+        for (const [k, entry] of Object.entries(payload.entries ?? {})) {
+          map.set(k, entry);
+        }
+        lexiconMapRef.current = map;
+        deckPhrasesRef.current = new Set(
+          (payload.deckPhrases ?? []).map((p) => p.toLowerCase())
+        );
+        savedTodayRef.current = payload.savedTodayCount ?? 0;
+        lexiconLoadedRef.current = true;
+
+        const queued = pendingPrefetchQueueRef.current.splice(0);
+        for (const t of queued) {
+          flushPrefetchText(t);
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        lexiconLoadedRef.current = true;
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.id, flushPrefetchText]);
+
+  const prefetchText = useCallback(
+    (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed || prefetchedTextsRef.current.has(trimmed)) return;
+      if (!lexiconLoadedRef.current) {
+        if (!pendingPrefetchQueueRef.current.includes(trimmed)) {
+          pendingPrefetchQueueRef.current.push(trimmed);
+        }
+        return;
+      }
+      flushPrefetchText(trimmed);
+    },
+    [flushPrefetchText]
+  );
+
   const close = useCallback(() => {
     setOpen(false);
   }, []);
@@ -51,34 +218,107 @@ export function WordLookupProvider({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, close]);
 
-  const lookupWord = useCallback((word: string, sentence: string) => {
-    hapticTap("light");
-    setActiveWord(word);
-    setActiveSentence(sentence);
-    setResult(null);
-    setError(null);
-    setSavedLabel(null);
-    setLoading(true);
-    setOpen(true);
+  const lookupWord = useCallback(
+    (word: string, sentence: string) => {
+      hapticTap("light");
+      setActiveWord(word);
+      setActiveSentence(sentence);
+      setError(null);
+      setSavedLabel(null);
+      setOpen(true);
 
-    void apiFetch<WordLookupResult>("/api/dictionary/lookup", {
-      method: "POST",
-      body: JSON.stringify({ word, sentence }),
-    })
-      .then((res) => {
-        setResult(res);
-      })
-      .catch((err) => {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Не вдалося отримати переклад слова."
-        );
-      })
-      .finally(() => {
+      const wordNorm = normalizeLookupWord(word);
+      const ns = normSentenceKey(sentence);
+      const ctxKey = `${wordNorm}||${ns}`;
+
+      // 1) Instant hit: prefetched / previously looked-up context cache (0ms!)
+      const ctxHit = contextCacheRef.current.get(ctxKey);
+      if (ctxHit) {
+        setResult({
+          ...ctxHit,
+          already_in_deck: isInDeck(ctxHit.lemma_de, ctxHit.chunk_de),
+          saved_today_count: savedTodayRef.current,
+        });
         setLoading(false);
-      });
-  }, []);
+        return;
+      }
+
+      // 2) Instant hit: German separable verb detector (e.g. "fangen ... an" -> "anfangen", 0ms!)
+      const sepHit = detectSeparableVerbInSentence(word, sentence);
+      if (sepHit) {
+        const lexInf = lexiconMapRef.current.get(sepHit.infinitive);
+        const chunkDe = sepHit.chunk_de ?? lexInf?.chunk_de ?? null;
+        const instant: WordLookupResult = {
+          word,
+          sentence,
+          lemma_de: sepHit.infinitive,
+          article_or_pattern: sepHit.article_or_pattern,
+          translation_uk: sepHit.translation_uk,
+          chunk_de: chunkDe,
+          chunk_translation_uk:
+            sepHit.chunk_translation_uk ?? lexInf?.chunk_translation_uk ?? null,
+          grammar_note_uk: sepHit.grammar_note_uk,
+          split_parts: sepHit.splitParts,
+          register: sepHit.register,
+          cached: true,
+          already_in_deck: isInDeck(sepHit.infinitive, chunkDe),
+          saved_today_count: savedTodayRef.current,
+        };
+        contextCacheRef.current.set(ctxKey, instant);
+        setResult(instant);
+        setLoading(false);
+        return;
+      }
+
+      // 3) Instant hit: preloaded D1 german_lexicon (0ms!)
+      const lexHit = lookupInLexiconMap(wordNorm, lexiconMapRef.current);
+      if (lexHit) {
+        const instant: WordLookupResult = {
+          word,
+          sentence,
+          lemma_de: lexHit.lemma_de,
+          article_or_pattern: lexHit.article_or_pattern,
+          translation_uk: lexHit.translation_uk,
+          chunk_de: lexHit.chunk_de,
+          chunk_translation_uk: lexHit.chunk_translation_uk,
+          grammar_note_uk: lexHit.grammar_note_uk,
+          split_parts: null,
+          register: lexHit.register,
+          cached: true,
+          already_in_deck: isInDeck(lexHit.lemma_de, lexHit.chunk_de),
+          saved_today_count: savedTodayRef.current,
+        };
+        contextCacheRef.current.set(ctxKey, instant);
+        setResult(instant);
+        setLoading(false);
+        return;
+      }
+
+      // 4) Fallback: remote D1 lookup / Workers AI for rare unseen words
+      setResult(null);
+      setLoading(true);
+      void apiFetch<WordLookupResult>("/api/dictionary/lookup", {
+        method: "POST",
+        body: JSON.stringify({ word, sentence }),
+      })
+        .then((res) => {
+          contextCacheRef.current.set(ctxKey, res);
+          savedTodayRef.current = res.saved_today_count;
+          setResult(res);
+        })
+        .catch((err) => {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Не вдалося отримати переклад слова."
+          );
+        })
+        .finally(() => {
+          setLoading(false);
+        });
+    },
+    [isInDeck]
+  );
 
   const saveToCards = async (mode: "chunk" | "word") => {
     if (!result || saving) return;
@@ -91,8 +331,7 @@ export function WordLookupProvider({
       mode === "chunk" && result.chunk_de && result.chunk_translation_uk
         ? result.chunk_translation_uk
         : result.translation_uk;
-    const articleOrPattern =
-      mode === "word" ? result.article_or_pattern : result.article_or_pattern;
+    const articleOrPattern = result.article_or_pattern;
     const contextSentence = (result.sentence || activeSentence).slice(0, 320);
 
     try {
@@ -108,13 +347,15 @@ export function WordLookupProvider({
         }),
       });
       hapticNotify("success");
+      deckPhrasesRef.current.add(phraseDe.toLowerCase());
+      savedTodayRef.current += 1;
       setSavedLabel(phraseDe);
       setResult((prev) =>
         prev
           ? {
               ...prev,
               already_in_deck: true,
-              saved_today_count: prev.saved_today_count + 1,
+              saved_today_count: savedTodayRef.current,
             }
           : prev
       );
@@ -130,7 +371,7 @@ export function WordLookupProvider({
   };
 
   return (
-    <WordLookupContext.Provider value={{ lookupWord }}>
+    <WordLookupContext.Provider value={{ lookupWord, prefetchText }}>
       {children}
 
       {open && (
@@ -177,12 +418,19 @@ export function WordLookupProvider({
                     />
                   </button>
                 </div>
-                {result?.article_or_pattern &&
-                  result.article_or_pattern !== result.lemma_de && (
-                    <div className="badge-neutral mt-1.5 inline-block rounded-md px-2 py-0.5 text-[11px] font-medium">
-                      {result.article_or_pattern}
-                    </div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {result?.split_parts && (
+                    <span className="badge-warning inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold">
+                      {result.split_parts[0]} … {result.split_parts[1]} · відокремлюване дієслово
+                    </span>
                   )}
+                  {result?.article_or_pattern &&
+                    result.article_or_pattern !== result.lemma_de && (
+                      <span className="badge-neutral inline-block rounded-md px-2 py-0.5 text-[11px] font-medium">
+                        {result.article_or_pattern}
+                      </span>
+                    )}
+                </div>
               </div>
 
               <button
@@ -226,7 +474,10 @@ export function WordLookupProvider({
                       {result.translation_uk}
                     </div>
                     <p className="text-muted mt-1 text-xs italic leading-relaxed">
-                      «{result.sentence}»
+                      {renderHighlightedSentence(
+                        result.sentence,
+                        result.split_parts
+                      )}
                     </p>
                   </div>
 
@@ -243,6 +494,29 @@ export function WordLookupProvider({
                           {result.chunk_translation_uk}
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {result.grammar_note_uk && (
+                    <div
+                      className="rounded-xl px-3.5 py-2.5 text-xs leading-relaxed"
+                      style={{
+                        backgroundColor: "var(--bg-subtle)",
+                        border: "1px solid var(--border-subtle)",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      <span
+                        className="mr-1.5 inline-flex items-center gap-1 font-bold"
+                        style={{ color: "var(--text-primary)" }}
+                      >
+                        <BookOpen
+                          className="h-3.5 w-3.5"
+                          style={{ color: "var(--warning-solid)" }}
+                        />
+                        Граматика:
+                      </span>
+                      {result.grammar_note_uk}
                     </div>
                   )}
 

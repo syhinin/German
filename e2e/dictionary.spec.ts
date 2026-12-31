@@ -14,76 +14,89 @@ function trackRuntimeErrors(page: Page): string[] {
   return errors;
 }
 
-test.describe("Tap-to-Translate Dictionary & Header Cleanup E2E", () => {
-  test("removes unused Telegram badge, translates tapped word, saves chunk after sleep, and locks Lesen before grading", async ({
+test.describe("Instant Tap-to-Translate Dictionary & Separable Verbs E2E", () => {
+  test("translates built-in words instantly (0 lookup requests), detects separable verbs, hides grammar clutter on simple words, saves chunk, and locks Lesen", async ({
     page,
   }) => {
     const errors = trackRuntimeErrors(page);
+    let lookupCalls = 0;
+
     await page.addInitScript(() =>
       localStorage.setItem("deutsch_sprint_tutorial_done_owner", "1")
     );
 
-    const uniqueChunk = `die E2E Testphrase ${Date.now()}`;
-
     await page.route("**/api/dictionary/lookup", async (route) => {
-      const body = JSON.parse(route.request().postData() ?? "{}") as {
-        word: string;
-        sentence: string;
-      };
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          word: body.word,
-          sentence: body.sentence,
-          lemma_de: "die Probe",
-          article_or_pattern: "die Probe (f)",
-          translation_uk: "проба / тест",
-          chunk_de: uniqueChunk,
-          chunk_translation_uk: "тестова фраза з тапу",
-          register: "standard",
-          cached: false,
-          already_in_deck: false,
-          saved_today_count: 1,
-        }),
-      });
+      lookupCalls++;
+      await route.continue();
     });
 
     await page.goto("/");
 
-    // Header must NOT display unused "Telegram" badge
+    // Wait for preloaded lexicon request to finish cleanly
+    const lexPromise = page.waitForResponse(
+      (res) => res.url().includes("/api/dictionary/lexicon") && res.status() === 200
+    );
     await expect(page.locator("header").getByText("Telegram", { exact: true })).toHaveCount(0);
 
-    // Go to Listening (Shadowing transcript has tappable German words)
+    // Go to Listening (Shadowing transcript has built-in clip: "Kurze Pause im Büro")
     await page.locator("nav").getByRole("button", { name: "Слухання" }).click();
-    const firstWordBtn = page.locator("button[data-lookup-word]").first();
-    await expect(firstWordBtn).toBeVisible();
-    await firstWordBtn.click();
+    await lexPromise.catch(() => null);
 
-    // Bottom Sheet opens with translation + chunk option
+    // 1) Simple word "Kaffee": instant translation WITHOUT grammar clutter
+    const kaffeeBtn = page.locator('button[data-lookup-word="Kaffee"]').first();
+    await expect(kaffeeBtn).toBeVisible();
+    await kaffeeBtn.click();
+
     const dialog = page.getByRole("dialog", { name: "Переклад слова" });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText("проба / тест")).toBeVisible();
-    await expect(dialog.getByText(uniqueChunk)).toBeVisible();
+    await expect(dialog.getByText("der Kaffee", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("кава", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("Граматика:")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Закрити переклад" }).click();
+    await expect(dialog).toBeHidden();
+
+    // 2) Separable verb in "Es kommt darauf an, ob Lukas schon die Datei geschickt hat."
+    // Tapping "an" -> full infinitive "ankommen", "kommt … an", chunk "auf etwas ankommen", and grammar note
+    const anBtn = page.locator('button[data-lookup-word="an"]').first();
+    await expect(anBtn).toBeVisible();
+    await anBtn.click();
+
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("ankommen", { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/kommt … an/)).toBeVisible();
+    await expect(dialog.getByText("auf etwas ankommen")).toBeVisible();
+    await expect(dialog.getByText("Граматика:")).toBeVisible();
+    await expect(dialog.locator("mark")).toHaveCount(2);
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2
     );
     expect(overflow).toBe(false);
 
-    // Save chunk to Cards (real local D1 POST /api/fsrs/cards with schedule_after_sleep: true)
+    // Save chunk ("auf etwas ankommen") to Cards (after sleep)
     await dialog.getByRole("button", { name: /\+ У картки \(фразою\)/ }).click();
     await expect(dialog.getByText(/У картках · після сну/)).toBeVisible();
     await dialog.getByRole("button", { name: "Закрити переклад" }).click();
     await expect(dialog).toBeHidden();
 
-    // Verify saved phrase appears in Cards -> Dictionary and clean it up
+    // Tapping "kommt" (first part of bracket) ALSO shows "ankommen" and "Уже в картках"
+    const kommtBtn = page.locator('button[data-lookup-word="kommt"]').first();
+    await kommtBtn.click();
+    await expect(dialog.getByText("ankommen", { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/Уже в картках/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Закрити переклад" }).click();
+
+    // 0 network calls to /api/dictionary/lookup for preloaded & separable words!
+    expect(lookupCalls).toBe(0);
+
+    // Clean up saved card in Cards -> Dictionary (match exact phrase so seeded card #7 hint "auf etwas ankommen (Nebensatz)" is untouched)
     await page.locator("nav").getByRole("button", { name: /Картки/ }).click();
     await page.getByRole("tab", { name: /Словник/ }).click();
-    const cardRow = page.locator("div.card", { hasText: uniqueChunk }).first();
-    await expect(cardRow).toBeVisible();
+    const savedTitle = page.getByText("auf etwas ankommen", { exact: true });
+    await expect(savedTitle).toHaveCount(1);
+    const cardRow = page.locator("div.card").filter({ has: savedTitle }).first();
     await cardRow.getByRole("button", { name: "Видалити" }).click();
-    await expect(page.getByText(uniqueChunk)).toHaveCount(0);
+    await expect(savedTitle).toHaveCount(0);
 
     // Verify Lesen disables tap-to-translate BEFORE grading and enables AFTER grading
     await page.locator("nav").getByRole("button", { name: /Вправи/ }).click();
